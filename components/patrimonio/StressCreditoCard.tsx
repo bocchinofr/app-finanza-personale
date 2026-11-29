@@ -45,9 +45,10 @@ function InfoStress() {
     <InfoBox title="Stress sul credito: a cosa serve">
       <p>
         Misura quanto il mercato del credito rischioso (obbligazioni high yield USA) sta soffrendo rispetto ai
-        Treasury. È l&apos;inverso del rapporto <strong>HYG / IEF</strong>: <strong>sale</strong> quando il credito va in stress (▲ rosso), scende quando si
+        Treasury. È lo specchio del rapporto <strong>HYG / IEF</strong>: una variazione di −1,7% del rapporto diventa +1,7% di stress. <strong>Sale</strong> quando il credito va in stress (▲ rosso), scende quando si
         rilassa (▼ verde), nello stesso verso dello spread ICE BofA su FRED. Si basa sui rendimenti totali (dividendi inclusi),
-        quindi può differire dal rapporto HYG/IEF a soli prezzi che vedi su TradingView.
+        quindi può differire di qualche decimo dal rapporto HYG/IEF a soli prezzi che vedi su TradingView.
+        Le variazioni a 1 settimana e 1 mese sono sugli ultimi 7 e 30 giorni di calendario.
       </p>
       <p>
         Di solito si muove in <strong>senso opposto all&apos;azionario</strong> e spesso lo anticipa: può aiutarti a capire
@@ -242,10 +243,17 @@ export default function StressCreditoCard() {
               </div>
               <p className="-mt-3 text-[11px] text-gray-400">Linea in salita = più stress sul credito (▲ rosso); in discesa = stress che rientra (▼ verde).</p>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                {([['1 settimana', st.var1s], ['1 mese', st.var1m], ['Da inizio anno', st.varYtd], ['Dal minimo 12m', st.dalMinimoPct], ['Dal massimo 12m', st.dalMassimoPct]] as const).map(([l, v]) => (
+                {([
+                  ['1 sett. (7 gg)', st.var1s, st.hyIef.var1s],
+                  ['1 mese (30 gg)', st.var1m, st.hyIef.var1m],
+                  ['Da inizio anno', st.varYtd, st.hyIef.varYtd],
+                  ['Dal minimo 12m', st.dalMinimoPct, null],
+                  ['Dal massimo 12m', st.dalMassimoPct, null],
+                ] as const).map(([l, v, hy]) => (
                   <div key={l} className="rounded-lg bg-surface-50 border border-surface-100 px-3 py-2">
                     <p className="text-[11px] text-gray-500">{l}</p>
                     <p className={`mt-0.5 inline-block rounded-full px-1.5 py-px text-[12px] font-semibold ${pillVar(v)}`}>{freccia(v)}{pct(v)}</p>
+                    {hy !== null && <p className="mt-1 text-[10px] text-gray-400 font-mono">HYG/IEF {pct(hy)}</p>}
                   </div>
                 ))}
               </div>

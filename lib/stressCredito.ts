@@ -1,5 +1,6 @@
 // lib/stressCredito.ts
-// Indice di stress credito: inverso del rapporto HYG / IEF (high yield USA vs Treasury 7-10 anni).
+// Indice di stress credito: specchio del rapporto HYG / IEF (high yield USA vs Treasury 7-10 anni).
+// Ogni variazione % del rapporto diventa la stessa variazione con segno opposto (es. HYG/IEF -1,72% -> stress +1,72%).
 // Sale quando il credito va in stress (come lo spread OAS ICE BofA su FRED), scende quando si rilassa.
 // Fonte: Yahoo Finance (stessa del resto dell'app), nessuna API key. Si usano le chiusure
 // "adjusted" (dividendi reinvestiti), altrimenti i dividendi mensili di HYG distorcerebbero il rapporto.
@@ -19,7 +20,7 @@ export interface PuntoStress {
 export interface StressCredito {
   /** valore corrente dell'indice (100 = chiusura dell'anno precedente) */
   indice: number
-  /** variazione % dell'indice a 1 settimana / 1 mese / da inizio anno */
+  /** variazione % dello stress a 7 giorni / 30 giorni di calendario / da inizio anno = opposto della variazione di HYG/IEF */
   var1s: number | null
   var1m: number | null
   varYtd: number | null
@@ -27,6 +28,8 @@ export interface StressCredito {
   dalMinimoPct: number
   /** distanza % dell'indice dal suo massimo degli ultimi 12 mesi (sempre <= 0) */
   dalMassimoPct: number
+  /** variazione % del rapporto HYG/IEF (dividendi reinvestiti), per il confronto con TradingView */
+  hyIef: { var1s: number | null; var1m: number | null; varYtd: number | null }
   stato: StatoStress
   /** ultimo giorno di borsa usato */
   aggiornatoAl: string
@@ -103,43 +106,49 @@ export async function calcolaStressCredito(): Promise<StressCredito | null> {
   const treasuryPerGiorno = new Map<number, number>()
   tr.giorni.forEach((g, i) => treasuryPerGiorno.set(g, tr.chiusure[i]))
 
-  // Stress grezzo = IEF / HYG, solo nei giorni in cui esistono entrambe le chiusure
-  const grezza: { g: number; s: number }[] = []
+  // Rapporto HYG / IEF, solo nei giorni in cui esistono entrambe le chiusure
+  const rapporto: { g: number; v: number }[] = []
   hy.giorni.forEach((g, i) => {
     const t = treasuryPerGiorno.get(g)
-    if (t != null) grezza.push({ g, s: t / hy.chiusure[i] })
+    if (t != null) rapporto.push({ g, v: hy.chiusure[i] / t })
   })
-  if (grezza.length < 30) return null
+  if (rapporto.length < 30) return null
 
-  // Base 100 = ultima chiusura dell'anno precedente (così la variazione YTD = indice - 100)
+  // Base = ultima chiusura dell'anno precedente (YTD = variazione rispetto a quel giorno)
   const annoCorrente = new Date().getUTCFullYear()
   const inizioAnno = Math.floor(Date.UTC(annoCorrente, 0, 1) / 86400000)
-  const baseRiga = [...grezza].reverse().find(p => p.g < inizioAnno) ?? grezza[0]
-  const indice = grezza.map(p => ({ g: p.g, v: (p.s / baseRiga.s) * 100 }))
+  const base = [...rapporto].reverse().find(p => p.g < inizioAnno) ?? rapporto[0]
 
-  const ultimo = indice[indice.length - 1]
+  const ultimo = rapporto[rapporto.length - 1]
   const unAnnoFa = ultimo.g - 365
-  const ultimoAnno = indice.filter(p => p.g >= unAnnoFa)
-  const minimo = Math.min(...ultimoAnno.map(p => p.v))
-  const massimo = Math.max(...ultimoAnno.map(p => p.v))
-  const dalMinimoPct = (ultimo.v / minimo - 1) * 100
-  const dalMassimoPct = (ultimo.v / massimo - 1) * 100
+  const ultimoAnno = rapporto.filter(p => p.g >= unAnnoFa)
 
-  const variazione = (giorniIndietro: number) => {
-    const rif = valoreA(indice, ultimo.g - giorniIndietro)
-    return rif != null ? (ultimo.v / rif - 1) * 100 : null
-  }
+  // Variazione % del rapporto HYG/IEF rispetto a un riferimento; lo stress è il suo opposto
+  const varRapporto = (rif: number | null) => (rif != null ? (ultimo.v / rif - 1) * 100 : null)
+  const opposto = (n: number | null) => (n == null ? null : n === 0 ? 0 : -n)
+  const r1s = varRapporto(valoreA(rapporto, ultimo.g - 7))
+  const r1m = varRapporto(valoreA(rapporto, ultimo.g - 30))
+  const rYtd = varRapporto(base.v)
+
+  // Indice mostrato nel grafico: specchio lineare del rapporto, 100 = base (indice - 100 = variazione YTD dello stress)
+  const indiceDi = (r: number) => 100 * (2 - r / base.v)
+  const rMax = Math.max(...ultimoAnno.map(p => p.v))
+  const rMin = Math.min(...ultimoAnno.map(p => p.v))
+  // distanza dello stress dal suo minimo = calo del rapporto dal suo massimo (>= 0); dal massimo = salita dal minimo (<= 0)
+  const dalMinimoPct = (1 - ultimo.v / rMax) * 100
+  const dalMassimoPct = -(ultimo.v / rMin - 1) * 100
 
   return {
-    indice: ultimo.v,
-    var1s: variazione(7),
-    var1m: variazione(30),
-    varYtd: (ultimo.v / 100 - 1) * 100,
+    indice: indiceDi(ultimo.v),
+    var1s: opposto(r1s),
+    var1m: opposto(r1m),
+    varYtd: opposto(rYtd),
     dalMinimoPct,
     dalMassimoPct,
+    hyIef: { var1s: r1s, var1m: r1m, varYtd: rYtd },
     stato: statoDa(dalMinimoPct),
     aggiornatoAl: isoGiorno(ultimo.g),
-    serie: ultimoAnno.map(p => ({ d: isoGiorno(p.g), v: Math.round(p.v * 100) / 100 })),
+    serie: ultimoAnno.map(p => ({ d: isoGiorno(p.g), v: Math.round(indiceDi(p.v) * 100) / 100 })),
   }
 }
 

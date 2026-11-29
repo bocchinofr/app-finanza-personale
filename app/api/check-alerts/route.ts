@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabaseAdmin'
 import { checkAlertsForUser } from '@/lib/checkAlertsCore'
+import { calcolaStressCredito } from '@/lib/stressCredito'
+import { checkStressCreditoForUser, utentiStressAttivi } from '@/lib/checkStressCredito'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -28,5 +30,18 @@ export async function GET(req: NextRequest) {
     notifiche += result.nuoveNotifiche
   }
 
-  return NextResponse.json({ ok: true, utentiControllati: userIds.length, notifiche })
+  // Indice di stress credito (HYG/IEF): calcolato una volta, valutato per ogni utente con il toggle attivo
+  let notificheStress = 0
+  const utentiStress = await utentiStressAttivi(admin)
+  if (utentiStress.length > 0) {
+    const stress = await calcolaStressCredito()
+    if (stress) {
+      for (const userId of utentiStress) {
+        const r = await checkStressCreditoForUser(admin, userId, stress)
+        if (r.nuovaNotifica) notificheStress++
+      }
+    }
+  }
+
+  return NextResponse.json({ ok: true, utentiControllati: userIds.length, notifiche, notificheStress })
 }

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabaseAdmin'
 import { checkAlertsForUser } from '@/lib/checkAlertsCore'
+import { calcolaStressCredito } from '@/lib/stressCredito'
+import { checkStressCreditoForUser, utenteStressAttivo } from '@/lib/checkStressCredito'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -28,5 +30,16 @@ export async function POST(req: NextRequest) {
   const admin = createAdminClient()
   const result = await checkAlertsForUser(admin, userData.user.id)
 
-  return NextResponse.json({ ok: true, ...result })
+  // Stress credito: i dati si scaricano solo se il toggle dell'utente è acceso
+  const stress = (await utenteStressAttivo(admin, userData.user.id)) ? await calcolaStressCredito() : null
+  const stressResult = stress
+    ? await checkStressCreditoForUser(admin, userData.user.id, stress)
+    : { nuovaNotifica: false, emailInviata: false }
+
+  return NextResponse.json({
+    ok: true,
+    ...result,
+    nuoveNotifiche: result.nuoveNotifiche + (stressResult.nuovaNotifica ? 1 : 0),
+    emailInviata: result.emailInviata || stressResult.emailInviata,
+  })
 }

@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer'
+import type { StressCredito, BreachStress } from '@/lib/stressCredito'
 import { avvisoImportoTesto, type DettaglioAlert, type DettaglioAsset } from '@/lib/alertDettaglio'
 
 let transporter: nodemailer.Transporter | null = null
@@ -172,6 +173,58 @@ export async function sendAlertEmail(
     from: `"Finanza Personale" <${process.env.GMAIL_USER}>`,
     to,
     subject: `⚠️ ${righe.length} nuovo/i alert portafoglio`,
+    html,
+  })
+}
+
+// ===== Alert indice di stress credito (HYG/IEF) =====
+
+const STRESS_STATO_LABEL = { calmo: 'Calmo', attenzione: 'Attenzione', stress: 'Stress' } as const
+const fmtVarStress = (n: number | null) => (n == null ? 'N/D' : `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(1).replace('.', ',')}%`)
+
+export async function sendStressCreditoEmail(
+  to: string,
+  d: { stress: StressCredito; perse: BreachStress[]; nomeUtente?: string | null; appUrl?: string | null }
+) {
+  if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
+    console.error('GMAIL_USER o GMAIL_APP_PASSWORD mancanti: email non inviata')
+    return
+  }
+  const { stress, perse } = d
+  const saluto = d.nomeUtente ? `Ciao ${d.nomeUtente},` : 'Ciao,'
+  const oggi = new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const righe = perse.map(p =>
+    `<div style="font-size:13px; color:#55524a;">Stress <strong>${fmtVarStress(p.valore)}</strong> ${p.etichetta} (soglia +${p.soglia}%)</div>`
+  ).join('')
+
+  const html = `
+    <div style="font-family: -apple-system, Segoe UI, Roboto, sans-serif; color: #2d2a26; max-width: 560px; margin: 0 auto;">
+      <h2 style="color: #4a5d43; margin-bottom: 4px;">📉 Stress sul credito in aumento</h2>
+      <p style="font-size: 13px; color: #888; margin-top: 0; text-transform: capitalize;">${oggi}</p>
+      <p>${saluto}</p>
+      <div style="padding: 12px 14px; background: #f7f6f0; border-left: 3px solid #c65d3b; border-radius: 4px; margin: 12px 0;">
+        <div style="font-weight: 600; margin-bottom: 4px;">Indice di stress credito (HYG/IEF) — stato ${STRESS_STATO_LABEL[stress.stato]}</div>
+        ${righe}
+        <div style="font-size: 12px; color: #6b6759; margin-top: 6px;">
+          1 sett. ${fmtVarStress(stress.var1s)} · 1 mese ${fmtVarStress(stress.var1m)} · da inizio anno ${fmtVarStress(stress.varYtd)}
+        </div>
+      </div>
+      <p style="font-size: 13px; color: #55524a;">
+        Il credito rischioso tende a muoversi prima dell'azionario: può essere un segnale utile per pianificare gli acquisti.
+        Per un controllo autonomo puoi seguire anche lo spread ICE BofA su TradingView:
+        <strong>FRED:BAMLEMHBHYCRPIOAS</strong>.
+      </p>
+      ${d.appUrl ? `<p style="font-size:13px;"><a href="${d.appUrl}/dashboard" style="color:#4a5d43;">Apri il Patrimonio →</a></p>` : ''}
+      <p style="font-size: 12px; color: #aaa; margin-top: 24px; border-top: 1px solid #eee; padding-top: 12px;">
+        Notifica automatica da app-finanza-personale — la trovi anche nel campanello dell'app. Dato indicativo, non è un consiglio di investimento.
+      </p>
+    </div>
+  `
+
+  await getTransporter().sendMail({
+    from: `"Finanza Personale" <${process.env.GMAIL_USER}>`,
+    to,
+    subject: '📉 Stress credito in aumento (HYG/IEF)',
     html,
   })
 }

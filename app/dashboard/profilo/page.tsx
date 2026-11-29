@@ -308,25 +308,21 @@ export default function ProfiloPage() {
           variant="compact" label="Profilo di rischio" color="#3f6b4f" delta={null}
           value={labelRischio ?? 'Da compilare'}
           badge={<Pillola>{rischio?.behaviorLabel ?? 'Questionario'}</Pillola>}
-          onClick={() => apri('rischio')}
         />
         <KpiCard
           variant="compact" label="Mix preferito" color="#2563eb" delta={null}
           value={rischio?.equityPct != null ? `${rischio.equityPct}% azionario` : '—'}
           badge={<Pillola>{rischio?.allocationLabel ?? 'Non definito'}</Pillola>}
-          onClick={() => apri('rischio')}
         />
         <KpiCard
           variant="compact" label="Età" color="#d97706" delta={null}
           value={eta != null ? `${eta} anni` : 'Non impostata'}
           badge={<Pillola>{lavoro ?? 'Situazione lavorativa'}</Pillola>}
-          onClick={() => apri('dati')}
         />
         <KpiCard
           variant="compact" label="Previdenza" color="#7c3aed" delta={null}
           value={saved.hasPension ? 'Fondo attivo' : 'Nessun fondo'}
           badge={<Pillola>{saved.hasPension ? (saved.pensionTfr ? 'Con TFR' : 'Senza TFR') : 'Non configurato'}</Pillola>}
-          onClick={() => apri('pensione')}
         />
       </div>
 

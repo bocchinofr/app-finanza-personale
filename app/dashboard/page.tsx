@@ -7,6 +7,7 @@ import type { AnnoProiezione } from '@/lib/fireCalculations'
 import { useAnno } from '@/lib/AnnoContext'
 import KpiCard from '@/components/ui/KpiCard'
 import InfoBox from '@/components/ui/InfoBox'
+import StressCreditoCard from '@/components/patrimonio/StressCreditoCard'
 import {
   AndamentoPatrimonio, ComposizioneBar, RiepilogoAnnoCard, DettaglioMensileDrawer,
   type VistaPatrimonio, type ColonnaEvidenziata,
@@ -498,7 +499,7 @@ export default function PatrimonioPage() {
         </div>
 
         {/* Sintesi: 1 colonna, stessa altezza del grafico */}
-        <div className="sm:col-span-2 xl:col-span-1 grid gap-3 md:grid-cols-3 xl:grid-cols-1 xl:grid-rows-[auto_auto_minmax(0,1fr)] min-h-0">
+        <div className="sm:col-span-2 xl:col-span-1 grid gap-3 md:grid-cols-3 xl:grid-cols-1 xl:grid-rows-[auto_auto_auto_minmax(0,1fr)] min-h-0">
           <KpiCard
             variant="compact"
             label={`Risparmio ${anno}`}
@@ -543,7 +544,8 @@ export default function PatrimonioPage() {
             href="/dashboard/fire"
             cta="Apri FIRE"
           />
-          <div className="min-h-0 [&>section]:h-full">
+          <StressCreditoCard />
+          <div className="min-h-0 md:col-span-3 xl:col-span-1 [&>section]:h-full">
             <RiepilogoAnnoCard anno={anno} rows={riepilogoRows} />
           </div>
         </div>

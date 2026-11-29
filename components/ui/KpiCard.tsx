@@ -163,7 +163,15 @@ export default function KpiCard({
       <>
         <div className="flex items-center justify-between gap-2">
           <p className="flex items-center gap-2 text-sm font-medium text-gray-600">{dot}{label}</p>
-          {headerRight && <div className="flex items-center gap-1.5 text-[11px] text-gray-400">{headerRight}</div>}
+          {headerRight && (
+            <div
+              className="flex items-center gap-1.5 text-[11px] text-gray-400"
+              onClick={e => e.stopPropagation()}
+              onKeyDown={e => e.stopPropagation()}
+            >
+              {headerRight}
+            </div>
+          )}
         </div>
         <div className="mt-2.5 flex items-end justify-between gap-6">
           <div className="min-w-0">
@@ -223,13 +231,18 @@ export default function KpiCard({
   }
   if (onClick) {
     return (
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={onClick}
-        className={`card text-left w-full hover:border-brand-200 hover:shadow-sm transition-all ${pad} ${className}`}
+        onKeyDown={e => {
+          // solo se il tasto arriva dalla card stessa (non da un controllo interno, es. l'info box)
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick() }
+        }}
+        className={`card text-left w-full cursor-pointer hover:border-brand-200 hover:shadow-sm transition-all ${pad} ${className}`}
       >
         {body}
-      </button>
+      </div>
     )
   }
   return <div className={`card ${pad} ${className}`}>{body}</div>

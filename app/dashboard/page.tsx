@@ -8,6 +8,7 @@ import { useAnno } from '@/lib/AnnoContext'
 import KpiCard from '@/components/ui/KpiCard'
 import InfoBox from '@/components/ui/InfoBox'
 import StressCreditoCard from '@/components/patrimonio/StressCreditoCard'
+import RisparmioFireCard from '@/components/patrimonio/RisparmioFireCard'
 import {
   AndamentoPatrimonio, ComposizioneBar, RiepilogoAnnoCard, DettaglioMensileDrawer,
   type VistaPatrimonio, type ColonnaEvidenziata,
@@ -456,7 +457,6 @@ export default function PatrimonioPage() {
               { label: 'Investimenti', value: eur(plusMinusInvestimenti), sub: pct1(plusMinusPct), tone: plusMinusInvestimenti >= 0 ? 'positive' : 'negative' },
               { label: 'Fondo', value: eur(fondoPensioneInteressi), sub: pct1(fondoPensionePct), tone: fondoPensioneInteressi >= 0 ? 'positive' : 'negative' },
             ]}
-            onClick={() => apriDettaglio()}
           />
           <KpiCard
             variant="compact"
@@ -464,7 +464,6 @@ export default function PatrimonioPage() {
             value={fmtEuro(liquiditaTotale)}
             color="#4a6fa1"
             delta={deltaLiquidita}
-            onClick={() => apriDettaglio(null, 'Liquidità')}
           />
           <KpiCard
             variant="compact"
@@ -472,7 +471,6 @@ export default function PatrimonioPage() {
             value={fmtEuro(carico)}
             color="#3f6b4f"
             delta={deltaCarico}
-            onClick={() => apriDettaglio(null, 'Capitale investito')}
           />
           <KpiCard
             variant="compact"
@@ -481,7 +479,6 @@ export default function PatrimonioPage() {
             value={fmtEuro(fondoPensioneTotale)}
             color="#a67c3d"
             delta={deltaFondo}
-            onClick={() => apriDettaglio(null, 'Fondo pensione')}
           />
 
         {/* Grafico: 2 colonne, riempie l'altezza rimasta */}
@@ -493,59 +490,34 @@ export default function PatrimonioPage() {
           onVista={setVista}
           percentuale={vistaPercentuale}
           onPercentuale={setVistaPercentuale}
-          onMese={mese => apriDettaglio(mese)}
           onApriDettaglio={() => apriDettaglio()}
         />
         </div>
 
         {/* Sintesi: 1 colonna, stessa altezza del grafico */}
-        <div className="sm:col-span-2 xl:col-span-1 grid gap-3 md:grid-cols-3 xl:grid-cols-1 xl:grid-rows-[auto_auto_auto_minmax(0,1fr)] min-h-0">
-          <KpiCard
-            variant="compact"
-            label={`Risparmio ${anno}`}
-            value={flussiAnno === null ? '…' : eur(risparmioAnno)}
-            color="#5d8a7a"
-            tone={flussiAnno === null ? 'neutral' : risparmioAnno >= 0 ? 'positive' : 'negative'}
-            delta={null}
-            badge={
-              <span className={`inline-flex items-center rounded-full text-[11px] font-semibold px-2 py-0.5 whitespace-nowrap ${
-                tassoRisparmio == null ? 'bg-surface-100 text-gray-400'
-                : tassoRisparmio >= 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
-              }`}>
-                {tassoRisparmio == null ? 'N/D' : `Tasso ${tassoRisparmio.toFixed(0)}%`}
-              </span>
-            }
-            minis={flussiAnno === null ? undefined : [
-              { label: 'Entrate', value: fmtEuro(entrateAnno), tone: 'positive' },
-              { label: 'Uscite', value: fmtEuro(usciteAnno) },
-            ]}
-            href="/dashboard/gestione?tab=cashflow"
-            cta="Cash flow"
-          />
-          <KpiCard
-            variant="compact"
-            label="FIRE"
-            value={
+        <div className="sm:col-span-2 xl:col-span-1 grid gap-3 md:grid-cols-2 xl:grid-cols-1 xl:grid-rows-[auto_auto_minmax(0,1fr)] min-h-0">
+          <RisparmioFireCard
+            anno={anno}
+            caricato={flussiAnno !== null}
+            risparmio={{ testo: eur(risparmioAnno), tone: risparmioAnno >= 0 ? 'positive' : 'negative' }}
+            entrate={fmtEuro(entrateAnno)}
+            uscite={fmtEuro(usciteAnno)}
+            tasso={tassoRisparmio}
+            fireValore={
               fireProiezione === undefined ? '…'
               : fireAnniMancanti == null ? '—'
               : fireAnniMancanti === 0 ? 'Raggiunto'
               : `${fireAnniMancanti} ${fireAnniMancanti === 1 ? 'anno' : 'anni'}`
             }
-            color="#a67c3d"
-            delta={null}
-            badge={
-              <span className="inline-flex items-center rounded-full bg-brand-50 text-brand-700 text-[11px] font-semibold px-2 py-0.5 whitespace-nowrap">
-                {fireProiezione === undefined ? 'Caricamento…'
-                  : fireProiezione === null ? 'Non ancora calcolata'
-                  : fireAnno ? `Stima ${fireAnno.anno} · ${fireAnno.eta} anni`
-                  : 'Oltre la proiezione'}
-              </span>
+            fireDettaglio={
+              fireProiezione === undefined ? 'Caricamento…'
+              : fireProiezione === null ? 'Previsione non ancora calcolata: usa Ricalcola nella sezione FIRE.'
+              : fireAnno ? `Stima ${fireAnno.anno} · ${fireAnno.eta} anni`
+              : 'Oltre la proiezione'
             }
-            href="/dashboard/fire"
-            cta="Apri FIRE"
           />
           <StressCreditoCard />
-          <div className="min-h-0 md:col-span-3 xl:col-span-1 [&>section]:h-full">
+          <div className="min-h-0 md:col-span-2 xl:col-span-1 [&>section]:h-full">
             <RiepilogoAnnoCard anno={anno} rows={riepilogoRows} />
           </div>
         </div>

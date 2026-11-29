@@ -32,7 +32,7 @@ export type VistaPatrimonio = 'mensile' | 'annuale'
 const fmtK = (n: number) => `${(n / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })}k`
 
 export function AndamentoPatrimonio({
-  anno, data, vista, onVista, percentuale, onPercentuale, onMese, onApriDettaglio,
+  anno, data, vista, onVista, percentuale, onPercentuale, onApriDettaglio,
 }: {
   anno: number
   data: RigaStorico[]
@@ -40,7 +40,6 @@ export function AndamentoPatrimonio({
   onVista: (v: VistaPatrimonio) => void
   percentuale: boolean
   onPercentuale: (v: boolean) => void
-  onMese: (mese: string) => void
   onApriDettaglio: () => void
 }) {
   return (
@@ -61,7 +60,7 @@ export function AndamentoPatrimonio({
             <>
               <p><strong>Capitale investito</strong>: versato cumulato (movimenti Investimento, al netto di eventuali prelievi).</p>
               <p><strong>Plus/minus</strong>: rendimento reale da snapshot, più interessi del fondo pensione (N/D nei mesi senza snapshot registrato).</p>
-              <p>Con <strong>%</strong> ogni categoria è espressa come quota del patrimonio del mese. Cliccando un mese si apre il riepilogo con le variazioni.</p>
+              <p>Con <strong>%</strong> ogni categoria è espressa come quota del patrimonio del mese. Il riepilogo mensile con le variazioni si apre dal pulsante Dettaglio mensile.</p>
             </>
           ) : (
             <>
@@ -97,13 +96,12 @@ export function AndamentoPatrimonio({
           <p className="text-sm text-gray-400 text-center py-12">Nessun dato disponibile per {anno}</p>
         ) : (
           <>
-            <div className="cursor-pointer flex-1 min-h-[320px]">
+            <div className="flex-1 min-h-[320px]">
               <ResponsiveContainer width="100%" height="100%" minHeight={320}>
                 <ComposedChart
                   data={data}
                   margin={{ top: 22, right: 8, bottom: 4, left: 0 }}
                   barCategoryGap="12%"
-                  onClick={state => { if (state?.activeLabel) onMese(String(state.activeLabel)) }}
                 >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e4e7d8" />
                   <XAxis dataKey="mese" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -142,7 +140,6 @@ export function AndamentoPatrimonio({
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
-            <p className="text-[11px] text-gray-400 mt-1">Tocca o clicca un mese per aprire il dettaglio.</p>
           </>
         )}
       </div>

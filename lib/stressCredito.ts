@@ -23,8 +23,10 @@ export interface StressCredito {
   var1s: number | null
   var1m: number | null
   varYtd: number | null
-  /** distanza % dell'indice dal suo minimo degli ultimi 12 mesi */
+  /** distanza % dell'indice dal suo minimo degli ultimi 12 mesi (sempre >= 0) */
   dalMinimoPct: number
+  /** distanza % dell'indice dal suo massimo degli ultimi 12 mesi (sempre <= 0) */
+  dalMassimoPct: number
   stato: StatoStress
   /** ultimo giorno di borsa usato */
   aggiornatoAl: string
@@ -36,10 +38,12 @@ export interface SogliePredefinite {
   sett: number
   mese: number
   dalMinimo: number
+  dalMassimo: number | null
 }
 
-/** Soglie di default degli alert (variazione % dell'indice di stress). Calibrabili dall'utente. */
-export const SOGLIE_DEFAULT: SogliePredefinite = { sett: 2, mese: 4, dalMinimo: 5 }
+/** Soglie di default degli alert (variazione % dell'indice di stress). Calibrabili dall'utente.
+ *  Positiva = alert quando lo stress sale di almeno quel valore; negativa = quando scende di almeno quel valore. */
+export const SOGLIE_DEFAULT: SogliePredefinite = { sett: 2, mese: 4, dalMinimo: 5, dalMassimo: null }
 
 /** Stato visivo in base alla distanza dal minimo annuo dell'indice. */
 export const SOGLIA_ATTENZIONE_PCT = 2
@@ -50,7 +54,7 @@ interface SerieGiornaliera { giorni: number[]; chiusure: number[] }
 async function fetchSerie(ticker: string): Promise<SerieGiornaliera | null> {
   try {
     const res = await fetch(
-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=14mo`,
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=2y`,
       { headers: { 'User-Agent': 'Mozilla/5.0' }, cache: 'no-store' }
     )
     if (!res.ok) return null
@@ -117,7 +121,9 @@ export async function calcolaStressCredito(): Promise<StressCredito | null> {
   const unAnnoFa = ultimo.g - 365
   const ultimoAnno = indice.filter(p => p.g >= unAnnoFa)
   const minimo = Math.min(...ultimoAnno.map(p => p.v))
+  const massimo = Math.max(...ultimoAnno.map(p => p.v))
   const dalMinimoPct = (ultimo.v / minimo - 1) * 100
+  const dalMassimoPct = (ultimo.v / massimo - 1) * 100
 
   const variazione = (giorniIndietro: number) => {
     const rif = valoreA(indice, ultimo.g - giorniIndietro)
@@ -130,6 +136,7 @@ export async function calcolaStressCredito(): Promise<StressCredito | null> {
     var1m: variazione(30),
     varYtd: (ultimo.v / 100 - 1) * 100,
     dalMinimoPct,
+    dalMassimoPct,
     stato: statoDa(dalMinimoPct),
     aggiornatoAl: isoGiorno(ultimo.g),
     serie: ultimoAnno.map(p => ({ d: isoGiorno(p.g), v: Math.round(p.v * 100) / 100 })),
@@ -140,18 +147,34 @@ export interface SoglieStress {
   soglia_sett_pct: number | null
   soglia_mese_pct: number | null
   soglia_minimo_pct: number | null
+  soglia_massimo_pct: number | null
 }
 
-export interface BreachStress { etichetta: string; valore: number; soglia: number }
+export interface BreachStress {
+  etichetta: string
+  valore: number
+  soglia: number
+  /** su = lo stress è salito oltre la soglia, giu = è sceso oltre la soglia */
+  direzione: 'su' | 'giu'
+}
+
+/** Soglia con segno: >= 0 scatta se la variazione la raggiunge o la supera, < 0 se scende fino a quel valore o sotto. */
+function supera(valore: number | null, soglia: number | null): boolean {
+  if (valore == null || soglia == null) return false
+  return soglia >= 0 ? valore >= soglia : valore <= soglia
+}
 
 /** Soglie superate (lista vuota = nessuna). Soglia null = non attiva. */
 export function sogliePerse(s: StressCredito, soglie: SoglieStress): BreachStress[] {
   const out: BreachStress[] = []
-  if (soglie.soglia_sett_pct != null && s.var1s != null && s.var1s >= soglie.soglia_sett_pct)
-    out.push({ etichetta: 'in 1 settimana', valore: s.var1s, soglia: soglie.soglia_sett_pct })
-  if (soglie.soglia_mese_pct != null && s.var1m != null && s.var1m >= soglie.soglia_mese_pct)
-    out.push({ etichetta: 'in 1 mese', valore: s.var1m, soglia: soglie.soglia_mese_pct })
-  if (soglie.soglia_minimo_pct != null && s.dalMinimoPct >= soglie.soglia_minimo_pct)
-    out.push({ etichetta: 'dal minimo annuo', valore: s.dalMinimoPct, soglia: soglie.soglia_minimo_pct })
+  const prova = (etichetta: string, valore: number | null, soglia: number | null) => {
+    if (supera(valore, soglia)) out.push({ etichetta, valore: valore as number, soglia: soglia as number, direzione: (soglia as number) >= 0 ? 'su' : 'giu' })
+  }
+  prova('in 1 settimana', s.var1s, soglie.soglia_sett_pct)
+  prova('in 1 mese', s.var1m, soglie.soglia_mese_pct)
+  // dal minimo annuo il valore è sempre >= 0: ha senso solo una soglia positiva
+  if ((soglie.soglia_minimo_pct ?? 0) > 0) prova('dal minimo annuo', s.dalMinimoPct, soglie.soglia_minimo_pct)
+  // dal massimo annuo il valore è sempre <= 0: ha senso solo una soglia negativa
+  if ((soglie.soglia_massimo_pct ?? 0) < 0) prova('dal massimo annuo', s.dalMassimoPct, soglie.soglia_massimo_pct)
   return out
 }

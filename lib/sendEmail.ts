@@ -192,14 +192,15 @@ export async function sendStressCreditoEmail(
   }
   const { stress, perse } = d
   const saluto = d.nomeUtente ? `Ciao ${d.nomeUtente},` : 'Ciao,'
+  const inCalo = perse.every(p => p.direzione === 'giu')
   const oggi = new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   const righe = perse.map(p =>
-    `<div style="font-size:13px; color:#55524a;">Stress <strong>${fmtVarStress(p.valore)}</strong> ${p.etichetta} (soglia +${p.soglia}%)</div>`
+    `<div style="font-size:13px; color:#55524a;">Stress <strong>${fmtVarStress(p.valore)}</strong> ${p.etichetta} (soglia ${p.soglia >= 0 ? '+' : '−'}${Math.abs(p.soglia)}%)</div>`
   ).join('')
 
   const html = `
     <div style="font-family: -apple-system, Segoe UI, Roboto, sans-serif; color: #2d2a26; max-width: 560px; margin: 0 auto;">
-      <h2 style="color: #4a5d43; margin-bottom: 4px;">📉 Stress sul credito in aumento</h2>
+      <h2 style="color: #4a5d43; margin-bottom: 4px;">${inCalo ? '📈 Stress sul credito in calo' : '📉 Stress sul credito in aumento'}</h2>
       <p style="font-size: 13px; color: #888; margin-top: 0; text-transform: capitalize;">${oggi}</p>
       <p>${saluto}</p>
       <div style="padding: 12px 14px; background: #f7f6f0; border-left: 3px solid #c65d3b; border-radius: 4px; margin: 12px 0;">
@@ -210,7 +211,7 @@ export async function sendStressCreditoEmail(
         </div>
       </div>
       <p style="font-size: 13px; color: #55524a;">
-        Il credito rischioso tende a muoversi prima dell'azionario: può essere un segnale utile per pianificare gli acquisti.
+        Il credito rischioso tende a muoversi prima dell'azionario: ${inCalo ? 'un rientro dello stress può essere un segnale utile per pianificare gli acquisti.' : 'può essere un segnale utile per pianificare gli acquisti.'}
         Per un controllo autonomo puoi seguire anche lo spread ICE BofA su TradingView:
         <strong>FRED:BAMLEMHBHYCRPIOAS</strong>.
       </p>
@@ -224,7 +225,7 @@ export async function sendStressCreditoEmail(
   await getTransporter().sendMail({
     from: `"Finanza Personale" <${process.env.GMAIL_USER}>`,
     to,
-    subject: '📉 Stress credito in aumento (HYG/IEF)',
+    subject: inCalo ? '📈 Stress credito in calo (HYG/IEF)' : '📉 Stress credito in aumento (HYG/IEF)',
     html,
   })
 }

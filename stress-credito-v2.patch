@@ -1,0 +1,637 @@
+diff --git a/app/dashboard/page.tsx b/app/dashboard/page.tsx
+index a076efe..ab24ae5 100644
+--- a/app/dashboard/page.tsx
++++ b/app/dashboard/page.tsx
+@@ -8,6 +8,7 @@ import { useAnno } from '@/lib/AnnoContext'
+ import KpiCard from '@/components/ui/KpiCard'
+ import InfoBox from '@/components/ui/InfoBox'
+ import StressCreditoCard from '@/components/patrimonio/StressCreditoCard'
++import RisparmioFireCard from '@/components/patrimonio/RisparmioFireCard'
+ import {
+   AndamentoPatrimonio, ComposizioneBar, RiepilogoAnnoCard, DettaglioMensileDrawer,
+   type VistaPatrimonio, type ColonnaEvidenziata,
+@@ -456,7 +457,6 @@ export default function PatrimonioPage() {
+               { label: 'Investimenti', value: eur(plusMinusInvestimenti), sub: pct1(plusMinusPct), tone: plusMinusInvestimenti >= 0 ? 'positive' : 'negative' },
+               { label: 'Fondo', value: eur(fondoPensioneInteressi), sub: pct1(fondoPensionePct), tone: fondoPensioneInteressi >= 0 ? 'positive' : 'negative' },
+             ]}
+-            onClick={() => apriDettaglio()}
+           />
+           <KpiCard
+             variant="compact"
+@@ -464,7 +464,6 @@ export default function PatrimonioPage() {
+             value={fmtEuro(liquiditaTotale)}
+             color="#4a6fa1"
+             delta={deltaLiquidita}
+-            onClick={() => apriDettaglio(null, 'Liquidità')}
+           />
+           <KpiCard
+             variant="compact"
+@@ -472,7 +471,6 @@ export default function PatrimonioPage() {
+             value={fmtEuro(carico)}
+             color="#3f6b4f"
+             delta={deltaCarico}
+-            onClick={() => apriDettaglio(null, 'Capitale investito')}
+           />
+           <KpiCard
+             variant="compact"
+@@ -481,7 +479,6 @@ export default function PatrimonioPage() {
+             value={fmtEuro(fondoPensioneTotale)}
+             color="#a67c3d"
+             delta={deltaFondo}
+-            onClick={() => apriDettaglio(null, 'Fondo pensione')}
+           />
+ 
+         {/* Grafico: 2 colonne, riempie l'altezza rimasta */}
+@@ -493,59 +490,34 @@ export default function PatrimonioPage() {
+           onVista={setVista}
+           percentuale={vistaPercentuale}
+           onPercentuale={setVistaPercentuale}
+-          onMese={mese => apriDettaglio(mese)}
+           onApriDettaglio={() => apriDettaglio()}
+         />
+         </div>
+ 
+         {/* Sintesi: 1 colonna, stessa altezza del grafico */}
+-        <div className="sm:col-span-2 xl:col-span-1 grid gap-3 md:grid-cols-3 xl:grid-cols-1 xl:grid-rows-[auto_auto_auto_minmax(0,1fr)] min-h-0">
+-          <KpiCard
+-            variant="compact"
+-            label={`Risparmio ${anno}`}
+-            value={flussiAnno === null ? '…' : eur(risparmioAnno)}
+-            color="#5d8a7a"
+-            tone={flussiAnno === null ? 'neutral' : risparmioAnno >= 0 ? 'positive' : 'negative'}
+-            delta={null}
+-            badge={
+-              <span className={`inline-flex items-center rounded-full text-[11px] font-semibold px-2 py-0.5 whitespace-nowrap ${
+-                tassoRisparmio == null ? 'bg-surface-100 text-gray-400'
+-                : tassoRisparmio >= 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
+-              }`}>
+-                {tassoRisparmio == null ? 'N/D' : `Tasso ${tassoRisparmio.toFixed(0)}%`}
+-              </span>
+-            }
+-            minis={flussiAnno === null ? undefined : [
+-              { label: 'Entrate', value: fmtEuro(entrateAnno), tone: 'positive' },
+-              { label: 'Uscite', value: fmtEuro(usciteAnno) },
+-            ]}
+-            href="/dashboard/gestione?tab=cashflow"
+-            cta="Cash flow"
+-          />
+-          <KpiCard
+-            variant="compact"
+-            label="FIRE"
+-            value={
++        <div className="sm:col-span-2 xl:col-span-1 grid gap-3 md:grid-cols-2 xl:grid-cols-1 xl:grid-rows-[auto_auto_minmax(0,1fr)] min-h-0">
++          <RisparmioFireCard
++            anno={anno}
++            caricato={flussiAnno !== null}
++            risparmio={{ testo: eur(risparmioAnno), tone: risparmioAnno >= 0 ? 'positive' : 'negative' }}
++            entrate={fmtEuro(entrateAnno)}
++            uscite={fmtEuro(usciteAnno)}
++            tasso={tassoRisparmio}
++            fireValore={
+               fireProiezione === undefined ? '…'
+               : fireAnniMancanti == null ? '—'
+               : fireAnniMancanti === 0 ? 'Raggiunto'
+               : `${fireAnniMancanti} ${fireAnniMancanti === 1 ? 'anno' : 'anni'}`
+             }
+-            color="#a67c3d"
+-            delta={null}
+-            badge={
+-              <span className="inline-flex items-center rounded-full bg-brand-50 text-brand-700 text-[11px] font-semibold px-2 py-0.5 whitespace-nowrap">
+-                {fireProiezione === undefined ? 'Caricamento…'
+-                  : fireProiezione === null ? 'Non ancora calcolata'
+-                  : fireAnno ? `Stima ${fireAnno.anno} · ${fireAnno.eta} anni`
+-                  : 'Oltre la proiezione'}
+-              </span>
++            fireDettaglio={
++              fireProiezione === undefined ? 'Caricamento…'
++              : fireProiezione === null ? 'Previsione non ancora calcolata: usa Ricalcola nella sezione FIRE.'
++              : fireAnno ? `Stima ${fireAnno.anno} · ${fireAnno.eta} anni`
++              : 'Oltre la proiezione'
+             }
+-            href="/dashboard/fire"
+-            cta="Apri FIRE"
+           />
+           <StressCreditoCard />
+-          <div className="min-h-0 md:col-span-3 xl:col-span-1 [&>section]:h-full">
++          <div className="min-h-0 md:col-span-2 xl:col-span-1 [&>section]:h-full">
+             <RiepilogoAnnoCard anno={anno} rows={riepilogoRows} />
+           </div>
+         </div>
+diff --git a/components/patrimonio/PatrimonioSezioni.tsx b/components/patrimonio/PatrimonioSezioni.tsx
+index e672516..9737dca 100644
+--- a/components/patrimonio/PatrimonioSezioni.tsx
++++ b/components/patrimonio/PatrimonioSezioni.tsx
+@@ -32,7 +32,7 @@ export type VistaPatrimonio = 'mensile' | 'annuale'
+ const fmtK = (n: number) => `${(n / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })}k`
+ 
+ export function AndamentoPatrimonio({
+-  anno, data, vista, onVista, percentuale, onPercentuale, onMese, onApriDettaglio,
++  anno, data, vista, onVista, percentuale, onPercentuale, onApriDettaglio,
+ }: {
+   anno: number
+   data: RigaStorico[]
+@@ -40,7 +40,6 @@ export function AndamentoPatrimonio({
+   onVista: (v: VistaPatrimonio) => void
+   percentuale: boolean
+   onPercentuale: (v: boolean) => void
+-  onMese: (mese: string) => void
+   onApriDettaglio: () => void
+ }) {
+   return (
+@@ -61,7 +60,7 @@ export function AndamentoPatrimonio({
+             <>
+               <p><strong>Capitale investito</strong>: versato cumulato (movimenti Investimento, al netto di eventuali prelievi).</p>
+               <p><strong>Plus/minus</strong>: rendimento reale da snapshot, più interessi del fondo pensione (N/D nei mesi senza snapshot registrato).</p>
+-              <p>Con <strong>%</strong> ogni categoria è espressa come quota del patrimonio del mese. Cliccando un mese si apre il riepilogo con le variazioni.</p>
++              <p>Con <strong>%</strong> ogni categoria è espressa come quota del patrimonio del mese. Il riepilogo mensile con le variazioni si apre dal pulsante Dettaglio mensile.</p>
+             </>
+           ) : (
+             <>
+@@ -97,13 +96,12 @@ export function AndamentoPatrimonio({
+           <p className="text-sm text-gray-400 text-center py-12">Nessun dato disponibile per {anno}</p>
+         ) : (
+           <>
+-            <div className="cursor-pointer flex-1 min-h-[320px]">
++            <div className="flex-1 min-h-[320px]">
+               <ResponsiveContainer width="100%" height="100%" minHeight={320}>
+                 <ComposedChart
+                   data={data}
+                   margin={{ top: 22, right: 8, bottom: 4, left: 0 }}
+                   barCategoryGap="12%"
+-                  onClick={state => { if (state?.activeLabel) onMese(String(state.activeLabel)) }}
+                 >
+                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e4e7d8" />
+                   <XAxis dataKey="mese" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+@@ -142,7 +140,6 @@ export function AndamentoPatrimonio({
+                 </ComposedChart>
+               </ResponsiveContainer>
+             </div>
+-            <p className="text-[11px] text-gray-400 mt-1">Tocca o clicca un mese per aprire il dettaglio.</p>
+           </>
+         )}
+       </div>
+diff --git a/components/patrimonio/RisparmioFireCard.tsx b/components/patrimonio/RisparmioFireCard.tsx
+new file mode 100644
+index 0000000..fe7a0ec
+--- /dev/null
++++ b/components/patrimonio/RisparmioFireCard.tsx
+@@ -0,0 +1,96 @@
++// components/patrimonio/RisparmioFireCard.tsx
++// Un solo pulsante che raggruppa Risparmio dell'anno e FIRE: in pagina restano due righe,
++// il dettaglio si apre in un piccolo popup (meno densità di informazioni).
++'use client'
++
++import { useState } from 'react'
++import Link from 'next/link'
++import Drawer from '@/components/ui/Drawer'
++import { IconChevronRight } from '@/components/ui/Icons'
++import { MiniStat, type Tone } from '@/components/ui/KpiCard'
++
++export default function RisparmioFireCard({
++  anno, caricato, risparmio, entrate, uscite, tasso, fireValore, fireDettaglio,
++}: {
++  anno: number
++  /** false finché i flussi dell'anno non sono stati caricati */
++  caricato: boolean
++  /** valori già formattati (es. "+12.300 €") */
++  risparmio: { testo: string; tone: Tone }
++  entrate: string
++  uscite: string
++  /** tasso di risparmio in %, null se non calcolabile */
++  tasso: number | null
++  fireValore: string
++  fireDettaglio: string
++}) {
++  const [aperto, setAperto] = useState(false)
++
++  return (
++    <>
++      <button
++        type="button"
++        onClick={() => setAperto(true)}
++        className="card !p-4 h-full w-full text-left group hover:border-brand-200 hover:shadow-sm transition-all"
++      >
++        <div className="flex items-center justify-between gap-2">
++          <p className="flex items-center gap-2 text-[13px] font-medium text-gray-600">
++            <span className="h-2.5 w-2.5 rounded-full bg-[#5d8a7a]" />Risparmio e FIRE
++          </p>
++          <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-brand-700 group-hover:underline">
++            Dettagli <IconChevronRight size={12} />
++          </span>
++        </div>
++        <div className="mt-2.5 grid grid-cols-2 gap-3">
++          <div className="min-w-0">
++            <p className="text-[11px] text-gray-500 truncate">Risparmio {anno}</p>
++            <p className={`num-display text-lg font-semibold leading-tight mt-0.5 ${
++              !caricato ? 'text-gray-400' : risparmio.tone === 'negative' ? 'text-red-700' : 'text-green-700'
++            }`}>{caricato ? risparmio.testo : '…'}</p>
++          </div>
++          <div className="min-w-0">
++            <p className="text-[11px] text-gray-500">FIRE</p>
++            <p className="num-display text-lg font-semibold leading-tight mt-0.5 text-gray-900">{fireValore}</p>
++          </div>
++        </div>
++      </button>
++
++      <Drawer open={aperto} onClose={() => setAperto(false)} title="Risparmio e FIRE" variant="center">
++        <div className="space-y-5">
++          <section>
++            <div className="flex items-center justify-between gap-2">
++              <p className="text-[13px] font-semibold text-gray-900">Risparmio {anno}</p>
++              <span className={`rounded-full text-[11px] font-semibold px-2 py-0.5 ${
++                tasso == null ? 'bg-surface-100 text-gray-400'
++                : tasso >= 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
++              }`}>
++                {tasso == null ? 'N/D' : `Tasso ${tasso.toFixed(0)}%`}
++              </span>
++            </div>
++            <p className={`num-display text-2xl font-semibold mt-1 ${risparmio.tone === 'negative' ? 'text-red-700' : 'text-green-700'}`}>
++              {caricato ? risparmio.testo : '…'}
++            </p>
++            {caricato && (
++              <div className="mt-2 grid grid-cols-2 gap-2">
++                <MiniStat label="Entrate" value={entrate} tone="positive" />
++                <MiniStat label="Uscite" value={uscite} />
++              </div>
++            )}
++            <Link href="/dashboard/gestione?tab=cashflow" className="mt-2 inline-flex items-center gap-0.5 text-[12px] font-medium text-brand-700 hover:underline">
++              Apri Cash flow <IconChevronRight size={12} />
++            </Link>
++          </section>
++
++          <section className="pt-4 border-t border-surface-100">
++            <p className="text-[13px] font-semibold text-gray-900">FIRE</p>
++            <p className="num-display text-2xl font-semibold mt-1 text-gray-900">{fireValore}</p>
++            <p className="mt-1 text-[12px] text-gray-500">{fireDettaglio}</p>
++            <Link href="/dashboard/fire" className="mt-2 inline-flex items-center gap-0.5 text-[12px] font-medium text-brand-700 hover:underline">
++              Apri FIRE <IconChevronRight size={12} />
++            </Link>
++          </section>
++        </div>
++      </Drawer>
++    </>
++  )
++}
+diff --git a/components/patrimonio/StressCreditoCard.tsx b/components/patrimonio/StressCreditoCard.tsx
+index 56f0df4..5bb6cbf 100644
+--- a/components/patrimonio/StressCreditoCard.tsx
++++ b/components/patrimonio/StressCreditoCard.tsx
+@@ -16,6 +16,7 @@ interface Settings {
+   soglia_sett_pct: number | null
+   soglia_mese_pct: number | null
+   soglia_minimo_pct: number | null
++  soglia_massimo_pct: number | null
+ }
+ 
+ const SETTINGS_DEFAULT: Settings = {
+@@ -23,6 +24,7 @@ const SETTINGS_DEFAULT: Settings = {
+   soglia_sett_pct: SOGLIE_DEFAULT.sett,
+   soglia_mese_pct: SOGLIE_DEFAULT.mese,
+   soglia_minimo_pct: SOGLIE_DEFAULT.dalMinimo,
++  soglia_massimo_pct: SOGLIE_DEFAULT.dalMassimo,
+ }
+ 
+ const STATO: Record<StatoStress, { label: string; pill: string; colore: string }> = {
+@@ -33,6 +35,7 @@ const STATO: Record<StatoStress, { label: string; pill: string; colore: string }
+ 
+ const num = (n: number, d = 1) => n.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d })
+ const pct = (n: number | null) => (n == null ? 'N/D' : `${n >= 0 ? '+' : '−'}${num(Math.abs(n))}%`)
++const freccia = (n: number | null) => (n == null ? '' : n > 0.05 ? '▲ ' : n < -0.05 ? '▼ ' : '')
+ /** Stress in aumento = rosso, in calo = verde (al contrario di un normale prezzo). */
+ const pillVar = (n: number | null) =>
+   n == null ? 'bg-surface-100 text-gray-400' : n > 0.05 ? 'bg-red-50 text-red-700' : n < -0.05 ? 'bg-green-50 text-green-700' : 'bg-surface-100 text-gray-500'
+@@ -42,8 +45,9 @@ function InfoStress() {
+     <InfoBox title="Stress sul credito: a cosa serve">
+       <p>
+         Misura quanto il mercato del credito rischioso (obbligazioni high yield USA) sta soffrendo rispetto ai
+-        Treasury. È l&apos;inverso del rapporto <strong>HYG / IEF</strong>: <strong>sale</strong> quando il credito va in stress, scende quando si
+-        rilassa, nello stesso verso dello spread ICE BofA su FRED.
++        Treasury. È l&apos;inverso del rapporto <strong>HYG / IEF</strong>: <strong>sale</strong> quando il credito va in stress (▲ rosso), scende quando si
++        rilassa (▼ verde), nello stesso verso dello spread ICE BofA su FRED. Si basa sui rendimenti totali (dividendi inclusi),
++        quindi può differire dal rapporto HYG/IEF a soli prezzi che vedi su TradingView.
+       </p>
+       <p>
+         Di solito si muove in <strong>senso opposto all&apos;azionario</strong> e spesso lo anticipa: può aiutarti a capire
+@@ -51,7 +55,8 @@ function InfoStress() {
+       </p>
+       <p>
+         <strong>Stato</strong>: distanza dal minimo degli ultimi 12 mesi (Calmo &lt; 2%, Attenzione 2–5%, Stress &gt; 5%).
+-        Gli alert scattano solo quando superi una soglia e si riarmano al rientro.
++        Gli alert scattano solo quando superi una soglia e si riarmano al rientro. Una soglia{' '}
++        <strong>positiva</strong> avvisa quando lo stress sale, una <strong>negativa</strong> quando scende (es. rientro dello stress).
+       </p>
+       <p className="text-amber-700">
+         Se non conosci questo indicatore o non sai come usarlo, ignoralo: da solo non è un segnale di
+@@ -79,7 +84,7 @@ export default function StressCreditoCard() {
+       if (!user || annullato) return
+       setUserId(user.id)
+       const { data } = await supabase.from('stress_credito_settings')
+-        .select('attivo, soglia_sett_pct, soglia_mese_pct, soglia_minimo_pct')
++        .select('attivo, soglia_sett_pct, soglia_mese_pct, soglia_minimo_pct, soglia_massimo_pct')
+         .eq('user_id', user.id).maybeSingle()
+       if (annullato) return
+       // Se la tabella non esiste ancora (migration non eseguita) resta tutto spento
+@@ -113,6 +118,7 @@ export default function StressCreditoCard() {
+       soglia_sett_pct: nuove.soglia_sett_pct,
+       soglia_mese_pct: nuove.soglia_mese_pct,
+       soglia_minimo_pct: nuove.soglia_minimo_pct,
++      soglia_massimo_pct: nuove.soglia_massimo_pct,
+       ...(attivazione || !nuove.attivo ? { in_breach: false } : {}),
+       updated_at: new Date().toISOString(),
+     }, { onConflict: 'user_id' })
+@@ -153,6 +159,11 @@ export default function StressCreditoCard() {
+   // ===== Monitoraggio attivo =====
+   const st = dati && dati !== 'errore' ? dati : null
+   const stato = st ? STATO[st.stato] : null
++  // Linea verticale al cambio d'anno (solo se la finestra di 12 mesi lo attraversa)
++  const annoUltimo = st ? Number(st.aggiornatoAl.slice(0, 4)) : 0
++  const capodanno = st && st.serie[0].d < `${annoUltimo}-01-01`
++    ? st.serie.find(p => p.d >= `${annoUltimo}-01-01`)?.d
++    : undefined
+   const apri = () => { setBozza(settings); setAperto(true) }
+ 
+   return (
+@@ -187,7 +198,7 @@ export default function StressCreditoCard() {
+               {([['1 sett.', st.var1s], ['1 mese', st.var1m], ['YTD', st.varYtd]] as const).map(([l, v]) => (
+                 <span key={l} className="inline-flex items-baseline gap-1.5 text-[12px]">
+                   <span className="text-gray-500">{l}</span>
+-                  <span className={`rounded-full px-1.5 py-px text-[10px] font-semibold ${pillVar(v)}`}>{pct(v)}</span>
++                  <span className={`rounded-full px-1.5 py-px text-[10px] font-semibold ${pillVar(v)}`}>{freccia(v)}{pct(v)}</span>
+                 </span>
+               ))}
+             </div>
+@@ -219,15 +230,22 @@ export default function StressCreditoCard() {
+                       contentStyle={{ fontSize: 12, borderRadius: 8 }}
+                     />
+                     <ReferenceLine y={100} stroke="#d1d5db" strokeDasharray="4 4" />
++                    {capodanno && (
++                      <ReferenceLine
++                        x={capodanno} stroke="#9ca3af" strokeDasharray="3 3"
++                        label={{ value: String(annoUltimo), position: 'insideTopRight', fontSize: 10, fill: '#9ca3af' }}
++                      />
++                    )}
+                     <Line type="monotone" dataKey="v" stroke={stato!.colore} strokeWidth={1.8} dot={false} />
+                   </LineChart>
+                 </ResponsiveContainer>
+               </div>
+-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+-                {([['1 settimana', st.var1s], ['1 mese', st.var1m], ['Da inizio anno', st.varYtd], ['Dal minimo 12m', st.dalMinimoPct]] as const).map(([l, v]) => (
++              <p className="-mt-3 text-[11px] text-gray-400">Linea in salita = più stress sul credito (▲ rosso); in discesa = stress che rientra (▼ verde).</p>
++              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
++                {([['1 settimana', st.var1s], ['1 mese', st.var1m], ['Da inizio anno', st.varYtd], ['Dal minimo 12m', st.dalMinimoPct], ['Dal massimo 12m', st.dalMassimoPct]] as const).map(([l, v]) => (
+                   <div key={l} className="rounded-lg bg-surface-50 border border-surface-100 px-3 py-2">
+                     <p className="text-[11px] text-gray-500">{l}</p>
+-                    <p className={`mt-0.5 inline-block rounded-full px-1.5 py-px text-[12px] font-semibold ${pillVar(v)}`}>{pct(v)}</p>
++                    <p className={`mt-0.5 inline-block rounded-full px-1.5 py-px text-[12px] font-semibold ${pillVar(v)}`}>{freccia(v)}{pct(v)}</p>
+                   </div>
+                 ))}
+               </div>
+@@ -238,20 +256,21 @@ export default function StressCreditoCard() {
+           <div>
+             <p className="text-[13px] font-semibold text-gray-900">Alert (mail e app)</p>
+             <p className="mt-0.5 text-[12px] text-gray-500">
+-              Aumento % dell&apos;indice di stress oltre cui ricevere una notifica. Lascia vuoto per disattivare una soglia.
++              Variazione % dell&apos;indice di stress oltre cui ricevere una notifica. Valore <strong>positivo</strong> = avvisa quando lo stress
++              sale; <strong>negativo</strong> = avvisa quando scende. Lascia vuoto per disattivare una soglia.
+             </p>
+-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
++            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+               {([
+-                ['soglia_sett_pct', 'In 1 settimana'],
+-                ['soglia_mese_pct', 'In 1 mese'],
+-                ['soglia_minimo_pct', 'Dal minimo annuo'],
+-              ] as const).map(([campo, label]) => (
++                ['soglia_sett_pct', 'In 1 settimana', 'es. +2 o −2', undefined, undefined],
++                ['soglia_mese_pct', 'In 1 mese', 'es. +4 o −4', undefined, undefined],
++                ['soglia_minimo_pct', 'Dal minimo annuo (solo positiva)', 'es. +5', 0, undefined],
++                ['soglia_massimo_pct', 'Dal massimo annuo (solo negativa)', 'es. −5', undefined, 0],
++              ] as const).map(([campo, label, esempio, min, max]) => (
+                 <label key={campo} className="block text-[12px] text-gray-600">
+                   {label}
+                   <div className="mt-1 flex items-center gap-1">
+-                    <span className="text-gray-400">+</span>
+                     <input
+-                      type="number" min={0} step={0.5} inputMode="decimal"
++                      type="number" min={min} max={max} step={0.5} inputMode="decimal" placeholder={esempio}
+                       value={bozza[campo] ?? ''}
+                       onChange={e => setBozza({ ...bozza, [campo]: e.target.value === '' ? null : Number(e.target.value) })}
+                       className="w-full rounded-lg border border-surface-200 px-2 py-1.5 text-[13px] font-mono"
+diff --git a/components/ui/KpiCard.tsx b/components/ui/KpiCard.tsx
+index 8a1b106..ff04b31 100644
+--- a/components/ui/KpiCard.tsx
++++ b/components/ui/KpiCard.tsx
+@@ -163,7 +163,15 @@ export default function KpiCard({
+       <>
+         <div className="flex items-center justify-between gap-2">
+           <p className="flex items-center gap-2 text-sm font-medium text-gray-600">{dot}{label}</p>
+-          {headerRight && <div className="flex items-center gap-1.5 text-[11px] text-gray-400">{headerRight}</div>}
++          {headerRight && (
++            <div
++              className="flex items-center gap-1.5 text-[11px] text-gray-400"
++              onClick={e => e.stopPropagation()}
++              onKeyDown={e => e.stopPropagation()}
++            >
++              {headerRight}
++            </div>
++          )}
+         </div>
+         <div className="mt-2.5 flex items-end justify-between gap-6">
+           <div className="min-w-0">
+@@ -223,13 +231,18 @@ export default function KpiCard({
+   }
+   if (onClick) {
+     return (
+-      <button
+-        type="button"
++      <div
++        role="button"
++        tabIndex={0}
+         onClick={onClick}
+-        className={`card text-left w-full hover:border-brand-200 hover:shadow-sm transition-all ${pad} ${className}`}
++        onKeyDown={e => {
++          // solo se il tasto arriva dalla card stessa (non da un controllo interno, es. l'info box)
++          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick() }
++        }}
++        className={`card text-left w-full cursor-pointer hover:border-brand-200 hover:shadow-sm transition-all ${pad} ${className}`}
+       >
+         {body}
+-      </button>
++      </div>
+     )
+   }
+   return <div className={`card ${pad} ${className}`}>{body}</div>
+diff --git a/lib/checkStressCredito.ts b/lib/checkStressCredito.ts
+index 38f4686..224112b 100644
+--- a/lib/checkStressCredito.ts
++++ b/lib/checkStressCredito.ts
+@@ -32,7 +32,7 @@ export async function checkStressCreditoForUser(
+ ): Promise<{ nuovaNotifica: boolean; emailInviata: boolean }> {
+   const { data } = await admin
+     .from('stress_credito_settings')
+-    .select('user_id, attivo, in_breach, soglia_sett_pct, soglia_mese_pct, soglia_minimo_pct')
++    .select('user_id, attivo, in_breach, soglia_sett_pct, soglia_mese_pct, soglia_minimo_pct, soglia_massimo_pct')
+     .eq('user_id', userId)
+     .maybeSingle()
+   const s = data as SettingsRow | null
+@@ -47,8 +47,9 @@ export async function checkStressCreditoForUser(
+   }
+   if (s.in_breach) return { nuovaNotifica: false, emailInviata: false } // già notificato, attende il rientro
+ 
+-  const testo = perse.map(p => `${pct(p.valore)} ${p.etichetta} (soglia +${p.soglia}%)`).join(' · ')
+-  const messaggio = `Stress credito (HYG/IEF): ${testo} · stato ${STATO_LABEL[stress.stato]}`
++  const testo = perse.map(p => `${pct(p.valore)} ${p.etichetta} (soglia ${p.soglia >= 0 ? '+' : '−'}${Math.abs(p.soglia)}%)`).join(' · ')
++  const tutteInCalo = perse.every(p => p.direzione === 'giu')
++  const messaggio = `Stress credito ${tutteInCalo ? 'in calo' : 'in aumento'} (HYG/IEF): ${testo} · stato ${STATO_LABEL[stress.stato]}`
+ 
+   await admin.from('notifiche').insert({
+     user_id: userId, portafoglio_id: null, tipo: 'stress_credito', messaggio,
+diff --git a/lib/sendEmail.ts b/lib/sendEmail.ts
+index 0f7e516..3db72a7 100644
+--- a/lib/sendEmail.ts
++++ b/lib/sendEmail.ts
+@@ -192,14 +192,15 @@ export async function sendStressCreditoEmail(
+   }
+   const { stress, perse } = d
+   const saluto = d.nomeUtente ? `Ciao ${d.nomeUtente},` : 'Ciao,'
++  const inCalo = perse.every(p => p.direzione === 'giu')
+   const oggi = new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+   const righe = perse.map(p =>
+-    `<div style="font-size:13px; color:#55524a;">Stress <strong>${fmtVarStress(p.valore)}</strong> ${p.etichetta} (soglia +${p.soglia}%)</div>`
++    `<div style="font-size:13px; color:#55524a;">Stress <strong>${fmtVarStress(p.valore)}</strong> ${p.etichetta} (soglia ${p.soglia >= 0 ? '+' : '−'}${Math.abs(p.soglia)}%)</div>`
+   ).join('')
+ 
+   const html = `
+     <div style="font-family: -apple-system, Segoe UI, Roboto, sans-serif; color: #2d2a26; max-width: 560px; margin: 0 auto;">
+-      <h2 style="color: #4a5d43; margin-bottom: 4px;">📉 Stress sul credito in aumento</h2>
++      <h2 style="color: #4a5d43; margin-bottom: 4px;">${inCalo ? '📈 Stress sul credito in calo' : '📉 Stress sul credito in aumento'}</h2>
+       <p style="font-size: 13px; color: #888; margin-top: 0; text-transform: capitalize;">${oggi}</p>
+       <p>${saluto}</p>
+       <div style="padding: 12px 14px; background: #f7f6f0; border-left: 3px solid #c65d3b; border-radius: 4px; margin: 12px 0;">
+@@ -210,7 +211,7 @@ export async function sendStressCreditoEmail(
+         </div>
+       </div>
+       <p style="font-size: 13px; color: #55524a;">
+-        Il credito rischioso tende a muoversi prima dell'azionario: può essere un segnale utile per pianificare gli acquisti.
++        Il credito rischioso tende a muoversi prima dell'azionario: ${inCalo ? 'un rientro dello stress può essere un segnale utile per pianificare gli acquisti.' : 'può essere un segnale utile per pianificare gli acquisti.'}
+         Per un controllo autonomo puoi seguire anche lo spread ICE BofA su TradingView:
+         <strong>FRED:BAMLEMHBHYCRPIOAS</strong>.
+       </p>
+@@ -224,7 +225,7 @@ export async function sendStressCreditoEmail(
+   await getTransporter().sendMail({
+     from: `"Finanza Personale" <${process.env.GMAIL_USER}>`,
+     to,
+-    subject: '📉 Stress credito in aumento (HYG/IEF)',
++    subject: inCalo ? '📈 Stress credito in calo (HYG/IEF)' : '📉 Stress credito in aumento (HYG/IEF)',
+     html,
+   })
+ }
+diff --git a/lib/stressCredito.ts b/lib/stressCredito.ts
+index 79d0083..6f39a54 100644
+--- a/lib/stressCredito.ts
++++ b/lib/stressCredito.ts
+@@ -23,8 +23,10 @@ export interface StressCredito {
+   var1s: number | null
+   var1m: number | null
+   varYtd: number | null
+-  /** distanza % dell'indice dal suo minimo degli ultimi 12 mesi */
++  /** distanza % dell'indice dal suo minimo degli ultimi 12 mesi (sempre >= 0) */
+   dalMinimoPct: number
++  /** distanza % dell'indice dal suo massimo degli ultimi 12 mesi (sempre <= 0) */
++  dalMassimoPct: number
+   stato: StatoStress
+   /** ultimo giorno di borsa usato */
+   aggiornatoAl: string
+@@ -36,10 +38,12 @@ export interface SogliePredefinite {
+   sett: number
+   mese: number
+   dalMinimo: number
++  dalMassimo: number | null
+ }
+ 
+-/** Soglie di default degli alert (variazione % dell'indice di stress). Calibrabili dall'utente. */
+-export const SOGLIE_DEFAULT: SogliePredefinite = { sett: 2, mese: 4, dalMinimo: 5 }
++/** Soglie di default degli alert (variazione % dell'indice di stress). Calibrabili dall'utente.
++ *  Positiva = alert quando lo stress sale di almeno quel valore; negativa = quando scende di almeno quel valore. */
++export const SOGLIE_DEFAULT: SogliePredefinite = { sett: 2, mese: 4, dalMinimo: 5, dalMassimo: null }
+ 
+ /** Stato visivo in base alla distanza dal minimo annuo dell'indice. */
+ export const SOGLIA_ATTENZIONE_PCT = 2
+@@ -50,7 +54,7 @@ interface SerieGiornaliera { giorni: number[]; chiusure: number[] }
+ async function fetchSerie(ticker: string): Promise<SerieGiornaliera | null> {
+   try {
+     const res = await fetch(
+-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=14mo`,
++      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=2y`,
+       { headers: { 'User-Agent': 'Mozilla/5.0' }, cache: 'no-store' }
+     )
+     if (!res.ok) return null
+@@ -117,7 +121,9 @@ export async function calcolaStressCredito(): Promise<StressCredito | null> {
+   const unAnnoFa = ultimo.g - 365
+   const ultimoAnno = indice.filter(p => p.g >= unAnnoFa)
+   const minimo = Math.min(...ultimoAnno.map(p => p.v))
++  const massimo = Math.max(...ultimoAnno.map(p => p.v))
+   const dalMinimoPct = (ultimo.v / minimo - 1) * 100
++  const dalMassimoPct = (ultimo.v / massimo - 1) * 100
+ 
+   const variazione = (giorniIndietro: number) => {
+     const rif = valoreA(indice, ultimo.g - giorniIndietro)
+@@ -130,6 +136,7 @@ export async function calcolaStressCredito(): Promise<StressCredito | null> {
+     var1m: variazione(30),
+     varYtd: (ultimo.v / 100 - 1) * 100,
+     dalMinimoPct,
++    dalMassimoPct,
+     stato: statoDa(dalMinimoPct),
+     aggiornatoAl: isoGiorno(ultimo.g),
+     serie: ultimoAnno.map(p => ({ d: isoGiorno(p.g), v: Math.round(p.v * 100) / 100 })),
+@@ -140,18 +147,34 @@ export interface SoglieStress {
+   soglia_sett_pct: number | null
+   soglia_mese_pct: number | null
+   soglia_minimo_pct: number | null
++  soglia_massimo_pct: number | null
+ }
+ 
+-export interface BreachStress { etichetta: string; valore: number; soglia: number }
++export interface BreachStress {
++  etichetta: string
++  valore: number
++  soglia: number
++  /** su = lo stress è salito oltre la soglia, giu = è sceso oltre la soglia */
++  direzione: 'su' | 'giu'
++}
++
++/** Soglia con segno: >= 0 scatta se la variazione la raggiunge o la supera, < 0 se scende fino a quel valore o sotto. */
++function supera(valore: number | null, soglia: number | null): boolean {
++  if (valore == null || soglia == null) return false
++  return soglia >= 0 ? valore >= soglia : valore <= soglia
++}
+ 
+ /** Soglie superate (lista vuota = nessuna). Soglia null = non attiva. */
+ export function sogliePerse(s: StressCredito, soglie: SoglieStress): BreachStress[] {
+   const out: BreachStress[] = []
+-  if (soglie.soglia_sett_pct != null && s.var1s != null && s.var1s >= soglie.soglia_sett_pct)
+-    out.push({ etichetta: 'in 1 settimana', valore: s.var1s, soglia: soglie.soglia_sett_pct })
+-  if (soglie.soglia_mese_pct != null && s.var1m != null && s.var1m >= soglie.soglia_mese_pct)
+-    out.push({ etichetta: 'in 1 mese', valore: s.var1m, soglia: soglie.soglia_mese_pct })
+-  if (soglie.soglia_minimo_pct != null && s.dalMinimoPct >= soglie.soglia_minimo_pct)
+-    out.push({ etichetta: 'dal minimo annuo', valore: s.dalMinimoPct, soglia: soglie.soglia_minimo_pct })
++  const prova = (etichetta: string, valore: number | null, soglia: number | null) => {
++    if (supera(valore, soglia)) out.push({ etichetta, valore: valore as number, soglia: soglia as number, direzione: (soglia as number) >= 0 ? 'su' : 'giu' })
++  }
++  prova('in 1 settimana', s.var1s, soglie.soglia_sett_pct)
++  prova('in 1 mese', s.var1m, soglie.soglia_mese_pct)
++  // dal minimo annuo il valore è sempre >= 0: ha senso solo una soglia positiva
++  if ((soglie.soglia_minimo_pct ?? 0) > 0) prova('dal minimo annuo', s.dalMinimoPct, soglie.soglia_minimo_pct)
++  // dal massimo annuo il valore è sempre <= 0: ha senso solo una soglia negativa
++  if ((soglie.soglia_massimo_pct ?? 0) < 0) prova('dal massimo annuo', s.dalMassimoPct, soglie.soglia_massimo_pct)
+   return out
+ }
+diff --git a/supabase/stress_credito_v2.sql b/supabase/stress_credito_v2.sql
+new file mode 100644
+index 0000000..a5bb62b
+--- /dev/null
++++ b/supabase/stress_credito_v2.sql
+@@ -0,0 +1,4 @@
++-- Aggiornamento stress credito: nuova soglia "dal massimo annuo" (valore negativo)
++-- Esegui nell'editor SQL di Supabase dopo stress_credito.sql.
++alter table stress_credito_settings
++  add column if not exists soglia_massimo_pct numeric(5,2);

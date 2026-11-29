@@ -16,6 +16,7 @@ interface Settings {
   soglia_sett_pct: number | null
   soglia_mese_pct: number | null
   soglia_minimo_pct: number | null
+  soglia_massimo_pct: number | null
 }
 
 const SETTINGS_DEFAULT: Settings = {
@@ -23,6 +24,7 @@ const SETTINGS_DEFAULT: Settings = {
   soglia_sett_pct: SOGLIE_DEFAULT.sett,
   soglia_mese_pct: SOGLIE_DEFAULT.mese,
   soglia_minimo_pct: SOGLIE_DEFAULT.dalMinimo,
+  soglia_massimo_pct: SOGLIE_DEFAULT.dalMassimo,
 }
 
 const STATO: Record<StatoStress, { label: string; pill: string; colore: string }> = {
@@ -33,6 +35,7 @@ const STATO: Record<StatoStress, { label: string; pill: string; colore: string }
 
 const num = (n: number, d = 1) => n.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d })
 const pct = (n: number | null) => (n == null ? 'N/D' : `${n >= 0 ? '+' : '−'}${num(Math.abs(n))}%`)
+const freccia = (n: number | null) => (n == null ? '' : n > 0.05 ? '▲ ' : n < -0.05 ? '▼ ' : '')
 /** Stress in aumento = rosso, in calo = verde (al contrario di un normale prezzo). */
 const pillVar = (n: number | null) =>
   n == null ? 'bg-surface-100 text-gray-400' : n > 0.05 ? 'bg-red-50 text-red-700' : n < -0.05 ? 'bg-green-50 text-green-700' : 'bg-surface-100 text-gray-500'
@@ -42,8 +45,9 @@ function InfoStress() {
     <InfoBox title="Stress sul credito: a cosa serve">
       <p>
         Misura quanto il mercato del credito rischioso (obbligazioni high yield USA) sta soffrendo rispetto ai
-        Treasury. È l&apos;inverso del rapporto <strong>HYG / IEF</strong>: <strong>sale</strong> quando il credito va in stress, scende quando si
-        rilassa, nello stesso verso dello spread ICE BofA su FRED.
+        Treasury. È l&apos;inverso del rapporto <strong>HYG / IEF</strong>: <strong>sale</strong> quando il credito va in stress (▲ rosso), scende quando si
+        rilassa (▼ verde), nello stesso verso dello spread ICE BofA su FRED. Si basa sui rendimenti totali (dividendi inclusi),
+        quindi può differire dal rapporto HYG/IEF a soli prezzi che vedi su TradingView.
       </p>
       <p>
         Di solito si muove in <strong>senso opposto all&apos;azionario</strong> e spesso lo anticipa: può aiutarti a capire
@@ -51,7 +55,8 @@ function InfoStress() {
       </p>
       <p>
         <strong>Stato</strong>: distanza dal minimo degli ultimi 12 mesi (Calmo &lt; 2%, Attenzione 2–5%, Stress &gt; 5%).
-        Gli alert scattano solo quando superi una soglia e si riarmano al rientro.
+        Gli alert scattano solo quando superi una soglia e si riarmano al rientro. Una soglia{' '}
+        <strong>positiva</strong> avvisa quando lo stress sale, una <strong>negativa</strong> quando scende (es. rientro dello stress).
       </p>
       <p className="text-amber-700">
         Se non conosci questo indicatore o non sai come usarlo, ignoralo: da solo non è un segnale di
@@ -79,7 +84,7 @@ export default function StressCreditoCard() {
       if (!user || annullato) return
       setUserId(user.id)
       const { data } = await supabase.from('stress_credito_settings')
-        .select('attivo, soglia_sett_pct, soglia_mese_pct, soglia_minimo_pct')
+        .select('attivo, soglia_sett_pct, soglia_mese_pct, soglia_minimo_pct, soglia_massimo_pct')
         .eq('user_id', user.id).maybeSingle()
       if (annullato) return
       // Se la tabella non esiste ancora (migration non eseguita) resta tutto spento
@@ -113,6 +118,7 @@ export default function StressCreditoCard() {
       soglia_sett_pct: nuove.soglia_sett_pct,
       soglia_mese_pct: nuove.soglia_mese_pct,
       soglia_minimo_pct: nuove.soglia_minimo_pct,
+      soglia_massimo_pct: nuove.soglia_massimo_pct,
       ...(attivazione || !nuove.attivo ? { in_breach: false } : {}),
       updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id' })
@@ -153,6 +159,11 @@ export default function StressCreditoCard() {
   // ===== Monitoraggio attivo =====
   const st = dati && dati !== 'errore' ? dati : null
   const stato = st ? STATO[st.stato] : null
+  // Linea verticale al cambio d'anno (solo se la finestra di 12 mesi lo attraversa)
+  const annoUltimo = st ? Number(st.aggiornatoAl.slice(0, 4)) : 0
+  const capodanno = st && st.serie[0].d < `${annoUltimo}-01-01`
+    ? st.serie.find(p => p.d >= `${annoUltimo}-01-01`)?.d
+    : undefined
   const apri = () => { setBozza(settings); setAperto(true) }
 
   return (
@@ -187,7 +198,7 @@ export default function StressCreditoCard() {
               {([['1 sett.', st.var1s], ['1 mese', st.var1m], ['YTD', st.varYtd]] as const).map(([l, v]) => (
                 <span key={l} className="inline-flex items-baseline gap-1.5 text-[12px]">
                   <span className="text-gray-500">{l}</span>
-                  <span className={`rounded-full px-1.5 py-px text-[10px] font-semibold ${pillVar(v)}`}>{pct(v)}</span>
+                  <span className={`rounded-full px-1.5 py-px text-[10px] font-semibold ${pillVar(v)}`}>{freccia(v)}{pct(v)}</span>
                 </span>
               ))}
             </div>
@@ -219,15 +230,22 @@ export default function StressCreditoCard() {
                       contentStyle={{ fontSize: 12, borderRadius: 8 }}
                     />
                     <ReferenceLine y={100} stroke="#d1d5db" strokeDasharray="4 4" />
+                    {capodanno && (
+                      <ReferenceLine
+                        x={capodanno} stroke="#9ca3af" strokeDasharray="3 3"
+                        label={{ value: String(annoUltimo), position: 'insideTopRight', fontSize: 10, fill: '#9ca3af' }}
+                      />
+                    )}
                     <Line type="monotone" dataKey="v" stroke={stato!.colore} strokeWidth={1.8} dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {([['1 settimana', st.var1s], ['1 mese', st.var1m], ['Da inizio anno', st.varYtd], ['Dal minimo 12m', st.dalMinimoPct]] as const).map(([l, v]) => (
+              <p className="-mt-3 text-[11px] text-gray-400">Linea in salita = più stress sul credito (▲ rosso); in discesa = stress che rientra (▼ verde).</p>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {([['1 settimana', st.var1s], ['1 mese', st.var1m], ['Da inizio anno', st.varYtd], ['Dal minimo 12m', st.dalMinimoPct], ['Dal massimo 12m', st.dalMassimoPct]] as const).map(([l, v]) => (
                   <div key={l} className="rounded-lg bg-surface-50 border border-surface-100 px-3 py-2">
                     <p className="text-[11px] text-gray-500">{l}</p>
-                    <p className={`mt-0.5 inline-block rounded-full px-1.5 py-px text-[12px] font-semibold ${pillVar(v)}`}>{pct(v)}</p>
+                    <p className={`mt-0.5 inline-block rounded-full px-1.5 py-px text-[12px] font-semibold ${pillVar(v)}`}>{freccia(v)}{pct(v)}</p>
                   </div>
                 ))}
               </div>
@@ -238,20 +256,21 @@ export default function StressCreditoCard() {
           <div>
             <p className="text-[13px] font-semibold text-gray-900">Alert (mail e app)</p>
             <p className="mt-0.5 text-[12px] text-gray-500">
-              Aumento % dell&apos;indice di stress oltre cui ricevere una notifica. Lascia vuoto per disattivare una soglia.
+              Variazione % dell&apos;indice di stress oltre cui ricevere una notifica. Valore <strong>positivo</strong> = avvisa quando lo stress
+              sale; <strong>negativo</strong> = avvisa quando scende. Lascia vuoto per disattivare una soglia.
             </p>
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
               {([
-                ['soglia_sett_pct', 'In 1 settimana'],
-                ['soglia_mese_pct', 'In 1 mese'],
-                ['soglia_minimo_pct', 'Dal minimo annuo'],
-              ] as const).map(([campo, label]) => (
+                ['soglia_sett_pct', 'In 1 settimana', 'es. +2 o −2', undefined, undefined],
+                ['soglia_mese_pct', 'In 1 mese', 'es. +4 o −4', undefined, undefined],
+                ['soglia_minimo_pct', 'Dal minimo annuo (solo positiva)', 'es. +5', 0, undefined],
+                ['soglia_massimo_pct', 'Dal massimo annuo (solo negativa)', 'es. −5', undefined, 0],
+              ] as const).map(([campo, label, esempio, min, max]) => (
                 <label key={campo} className="block text-[12px] text-gray-600">
                   {label}
                   <div className="mt-1 flex items-center gap-1">
-                    <span className="text-gray-400">+</span>
                     <input
-                      type="number" min={0} step={0.5} inputMode="decimal"
+                      type="number" min={min} max={max} step={0.5} inputMode="decimal" placeholder={esempio}
                       value={bozza[campo] ?? ''}
                       onChange={e => setBozza({ ...bozza, [campo]: e.target.value === '' ? null : Number(e.target.value) })}
                       className="w-full rounded-lg border border-surface-200 px-2 py-1.5 text-[13px] font-mono"

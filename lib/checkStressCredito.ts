@@ -32,7 +32,7 @@ export async function checkStressCreditoForUser(
 ): Promise<{ nuovaNotifica: boolean; emailInviata: boolean }> {
   const { data } = await admin
     .from('stress_credito_settings')
-    .select('user_id, attivo, in_breach, soglia_sett_pct, soglia_mese_pct, soglia_minimo_pct')
+    .select('user_id, attivo, in_breach, soglia_sett_pct, soglia_mese_pct, soglia_minimo_pct, soglia_massimo_pct')
     .eq('user_id', userId)
     .maybeSingle()
   const s = data as SettingsRow | null
@@ -47,8 +47,9 @@ export async function checkStressCreditoForUser(
   }
   if (s.in_breach) return { nuovaNotifica: false, emailInviata: false } // già notificato, attende il rientro
 
-  const testo = perse.map(p => `${pct(p.valore)} ${p.etichetta} (soglia +${p.soglia}%)`).join(' · ')
-  const messaggio = `Stress credito (HYG/IEF): ${testo} · stato ${STATO_LABEL[stress.stato]}`
+  const testo = perse.map(p => `${pct(p.valore)} ${p.etichetta} (soglia ${p.soglia >= 0 ? '+' : '−'}${Math.abs(p.soglia)}%)`).join(' · ')
+  const tutteInCalo = perse.every(p => p.direzione === 'giu')
+  const messaggio = `Stress credito ${tutteInCalo ? 'in calo' : 'in aumento'} (HYG/IEF): ${testo} · stato ${STATO_LABEL[stress.stato]}`
 
   await admin.from('notifiche').insert({
     user_id: userId, portafoglio_id: null, tipo: 'stress_credito', messaggio,

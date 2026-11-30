@@ -1,6 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js'
 import { fetchQuote } from '@/lib/fetchQuote'
 import { sendAlertEmail, AlertEmailRiga } from '@/lib/sendEmail'
+import { stressPerMailAlert } from '@/lib/checkStressCredito'
 import type { TargetAllocazione } from '@/lib/accumuloFormula'
 import { calcolaPianoAsset, ripartisciRiserva, PIANO_CONFIG_DEFAULT, type PianoConfig, type Distribuzione } from '@/lib/pianoAccumulo'
 import { calcolaDettaglioAlert, type AssetAlertInput, type DettaglioAlert, type AvvisoImporto } from '@/lib/alertDettaglio'
@@ -486,7 +487,9 @@ export async function checkAlertsForUser(
     const email = userData?.user?.email
     if (email) {
       try {
+        const stress = await stressPerMailAlert(admin, userId)
         await sendAlertEmail(email, righeEmail, {
+          stress,
           nomeUtente: profilo?.nome_visualizzato ?? null,
           riservaDisponibile: profiloDinamico && riservaTotale > 0 ? fmtEuro(riservaTotale) : null,
           dettaglio,

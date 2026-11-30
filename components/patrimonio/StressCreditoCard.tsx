@@ -15,6 +15,8 @@ interface Settings {
   attivo: boolean
   soglia_sett_pct: number | null
   soglia_mese_pct: number | null
+  soglia_sett_giu_pct: number | null
+  soglia_mese_giu_pct: number | null
   soglia_minimo_pct: number | null
   soglia_massimo_pct: number | null
 }
@@ -23,6 +25,8 @@ const SETTINGS_DEFAULT: Settings = {
   attivo: false,
   soglia_sett_pct: SOGLIE_DEFAULT.sett,
   soglia_mese_pct: SOGLIE_DEFAULT.mese,
+  soglia_sett_giu_pct: null,
+  soglia_mese_giu_pct: null,
   soglia_minimo_pct: SOGLIE_DEFAULT.dalMinimo,
   soglia_massimo_pct: SOGLIE_DEFAULT.dalMassimo,
 }
@@ -56,8 +60,9 @@ function InfoStress() {
       </p>
       <p>
         <strong>Stato</strong>: distanza dal minimo degli ultimi 12 mesi (Calmo &lt; 2%, Attenzione 2–5%, Stress &gt; 5%).
-        Gli alert scattano solo quando superi una soglia e si riarmano al rientro. Una soglia{' '}
-        <strong>positiva</strong> avvisa quando lo stress sale, una <strong>negativa</strong> quando scende (es. rientro dello stress).
+        Gli alert scattano solo quando superi una soglia e si riarmano al rientro. Per settimana e mese puoi impostare{' '}
+        <strong>entrambe</strong> le soglie (sale oltre + / scende oltre −) oppure <strong>una sola</strong>. Con il monitoraggio attivo, il valore
+        dello stress (con le variazioni) viene aggiunto anche alla mail degli alert sul portafoglio.
       </p>
       <p className="text-amber-700">
         Se non conosci questo indicatore o non sai come usarlo, ignoralo: da solo non è un segnale di
@@ -85,7 +90,7 @@ export default function StressCreditoCard() {
       if (!user || annullato) return
       setUserId(user.id)
       const { data } = await supabase.from('stress_credito_settings')
-        .select('attivo, soglia_sett_pct, soglia_mese_pct, soglia_minimo_pct, soglia_massimo_pct')
+        .select('attivo, soglia_sett_pct, soglia_mese_pct, soglia_sett_giu_pct, soglia_mese_giu_pct, soglia_minimo_pct, soglia_massimo_pct')
         .eq('user_id', user.id).maybeSingle()
       if (annullato) return
       // Se la tabella non esiste ancora (migration non eseguita) resta tutto spento
@@ -118,6 +123,8 @@ export default function StressCreditoCard() {
       attivo: nuove.attivo,
       soglia_sett_pct: nuove.soglia_sett_pct,
       soglia_mese_pct: nuove.soglia_mese_pct,
+      soglia_sett_giu_pct: nuove.soglia_sett_giu_pct,
+      soglia_mese_giu_pct: nuove.soglia_mese_giu_pct,
       soglia_minimo_pct: nuove.soglia_minimo_pct,
       soglia_massimo_pct: nuove.soglia_massimo_pct,
       ...(attivazione || !nuove.attivo ? { in_breach: false } : {}),
@@ -264,13 +271,15 @@ export default function StressCreditoCard() {
           <div>
             <p className="text-[13px] font-semibold text-gray-900">Alert (mail e app)</p>
             <p className="mt-0.5 text-[12px] text-gray-500">
-              Variazione % dell&apos;indice di stress oltre cui ricevere una notifica. Valore <strong>positivo</strong> = avvisa quando lo stress
-              sale; <strong>negativo</strong> = avvisa quando scende. Lascia vuoto per disattivare una soglia.
+              Variazione % dell&apos;indice di stress oltre cui ricevere una notifica. Per settimana e mese puoi usare <strong>entrambe</strong> le
+              soglie o <strong>una sola</strong>: lascia vuota quella che non ti serve.
             </p>
             <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
               {([
-                ['soglia_sett_pct', 'In 1 settimana', 'es. +2 o −2', undefined, undefined],
-                ['soglia_mese_pct', 'In 1 mese', 'es. +4 o −4', undefined, undefined],
+                ['soglia_sett_pct', '1 settimana · sale oltre', 'es. +2', 0, undefined],
+                ['soglia_sett_giu_pct', '1 settimana · scende oltre', 'es. −2', undefined, 0],
+                ['soglia_mese_pct', '1 mese · sale oltre', 'es. +4', 0, undefined],
+                ['soglia_mese_giu_pct', '1 mese · scende oltre', 'es. −4', undefined, 0],
                 ['soglia_minimo_pct', 'Dal minimo annuo (solo positiva)', 'es. +5', 0, undefined],
                 ['soglia_massimo_pct', 'Dal massimo annuo (solo negativa)', 'es. −5', undefined, 0],
               ] as const).map(([campo, label, esempio, min, max]) => (

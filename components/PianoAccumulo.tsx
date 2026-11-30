@@ -221,7 +221,7 @@ const PASSI = [
   { n: 1, vai: 'riserva', icona: '💰', titolo: 'Riserva', testo: 'Liquidità e asset svincolati: il tuo salvadanaio.', box: 'bg-brand-50 ring-brand-100', num: 'bg-brand-600' },
   { n: 2, vai: 'asset', icona: '🫙', titolo: 'Quota', testo: 'Il salvadanaio si divide in un barattolo per ogni asset del piano.', box: 'bg-accent2-50 ring-accent2-100', num: 'bg-accent2-700' },
   { n: 3, vai: 'asset', icona: '🎚️', titolo: 'Tranche', testo: 'Ogni barattolo ha un coperchio per soglia (−5%, −10%…): si apre solo quando il prezzo ci arriva.', box: 'bg-amber-50 ring-amber-100', num: 'bg-amber-600' },
-  { n: 4, vai: 'regole', icona: '🎯', titolo: 'Importo', testo: 'Sotto PMC compri di più, sopra il limite PMC ti frena. Mai oltre la quota dell\u2019asset.', box: 'bg-surface-50 ring-surface-200', num: 'bg-gray-800' },
+  { n: 4, vai: 'regole', icona: '🎯', titolo: 'Importo', testo: 'Sotto PMC compri di più; sopra, il limite PMC (se attivo) ti frena. Mai oltre la quota dell\u2019asset.', box: 'bg-surface-50 ring-surface-200', num: 'bg-gray-800' },
 ]
 
 function PassiCard({ onVai }: { onVai: (k: string) => void }) {
@@ -278,6 +278,7 @@ export default function PianoAccumulo({
 
   // Regole globali (profilo)
   const [limPmc, setLimPmc] = useState<string>(pmcMaxAumento != null ? String(pmcMaxAumento) : '2')
+  const [limAttivo, setLimAttivo] = useState<boolean>(pmcMaxAumento != null)
   const [bonus, setBonus] = useState<string>(String(Math.round((bonusSottoPmc ?? 0.5) * 100)))
   const [mMax, setMMax] = useState<string>(String(moltMax ?? 2))
   const [savingRegole, setSavingRegole] = useState(false)
@@ -372,7 +373,7 @@ export default function PianoAccumulo({
   const config: PianoConfig = {
     bonusSottoPmc: Math.max(0, (num(bonus) ?? 50) / 100),
     moltMax: Math.max(1, num(mMax) ?? 2),
-    limitePmc: num(limPmc) != null ? (num(limPmc) as number) / 100 : null,
+    limitePmc: limAttivo && num(limPmc) != null ? (num(limPmc) as number) / 100 : null,
   }
 
   async function salvaRegole() {
@@ -380,7 +381,7 @@ export default function PianoAccumulo({
     if (!user) return
     setSavingRegole(true); setMsgRegole(null)
     const { error } = await supabase.from('profili').update({
-      pmc_max_aumento_pct: num(limPmc),
+      pmc_max_aumento_pct: limAttivo ? num(limPmc) : null,
       accumulo_bonus_pmc: config.bonusSottoPmc,
       accumulo_molt_max: config.moltMax,
     }).eq('user_id', user.id)
@@ -505,7 +506,7 @@ export default function PianoAccumulo({
 
   const bonusN = Math.max(0, parseFloat(bonus.replace(',', '.')) || 0)
   const mMaxN = Math.max(1, parseFloat(mMax.replace(',', '.')) || 1)
-  const limN = limPmc.trim() === '' ? null : Math.max(0, parseFloat(limPmc.replace(',', '.')) || 0)
+  const limN = !limAttivo || limPmc.trim() === '' ? null : Math.max(0, parseFloat(limPmc.replace(',', '.')) || 0)
   const moltEsempio = Math.min(mMaxN, 1 + bonusN / 100)
 
   return (
@@ -811,7 +812,7 @@ export default function PianoAccumulo({
           <summary className="cursor-pointer select-none px-4 py-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <span className="text-sm font-semibold text-gray-800">⚙️ Impostazioni avanzate</span>
             <span className="text-xs text-gray-500">
-              Bonus +{bonus || 0}% · Tetto ×{mMax || 1} · Limite PMC {limPmc.trim() === '' ? 'nessuno' : `+${limPmc}%`}
+              Bonus +{bonus || 0}% · Tetto ×{mMax || 1} · Limite PMC {limN == null ? 'disattivato' : `+${limPmc}%`}
             </span>
           </summary>
           <div className="px-4 pb-4 pt-3 border-t border-surface-100">
@@ -848,10 +849,17 @@ export default function PianoAccumulo({
               <div className="rounded-xl ring-1 ring-amber-100 bg-amber-50/50 p-4">
                 <p className="text-sm font-semibold text-gray-900">📈 Soglia sopra il tuo PMC</p>
                 <p className="text-xs text-gray-600 mt-1 leading-relaxed">Comprare qui fa salire il tuo PMC: il limite dice di quanto lo accetti.</p>
-                <label className="block text-xs text-gray-600 mt-3">
-                  <span className="font-medium text-gray-800">Limite aumento PMC (%)</span>
-                  <input type="number" inputMode="decimal" min={0} step="0.5" placeholder="nessun limite" value={limPmc} onChange={e => setLimPmc(e.target.value)} className="input mt-1 !py-1.5 sm:max-w-[10rem]" />
-                  <span className="block text-[11px] text-gray-400 mt-1 leading-snug">Di quanto accetti che il tuo PMC salga. Se un acquisto lo farebbe salire di più, la tranche viene ridotta. Vuoto = nessun limite.</span>
+                <label className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-white ring-1 ring-surface-200 px-3 py-2 cursor-pointer">
+                  <span className="text-xs font-medium text-gray-800">Limita l&apos;aumento del PMC</span>
+                  <button type="button" role="switch" aria-checked={limAttivo} onClick={() => setLimAttivo(v => !v)}
+                    className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${limAttivo ? 'bg-brand-700' : 'bg-gray-300'}`}>
+                    <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${limAttivo ? 'left-[1.1rem]' : 'left-0.5'}`} />
+                  </button>
+                </label>
+                <label className={`block text-xs text-gray-600 mt-3 ${limAttivo ? '' : 'opacity-40'}`}>
+                  <span className="font-medium text-gray-800">Aumento massimo del PMC (%)</span>
+                  <input type="number" inputMode="decimal" min={0} step="0.5" disabled={!limAttivo} value={limPmc} onChange={e => setLimPmc(e.target.value)} className="input mt-1 !py-1.5 sm:max-w-[10rem]" />
+                  <span className="block text-[11px] text-gray-400 mt-1 leading-snug">Se un acquisto farebbe salire il PMC di più, la tranche viene ridotta. Da spento compri sempre l&apos;intera tranche.</span>
                 </label>
                 <div className="mt-3 rounded-lg bg-white ring-1 ring-surface-200 p-3 text-xs text-gray-600 leading-relaxed">
                   <p className="font-medium text-gray-800 mb-0.5">Esempio con i tuoi valori</p>
@@ -869,7 +877,7 @@ export default function PianoAccumulo({
 
             <div className="flex flex-wrap items-center gap-3 mt-4">
               <button onClick={salvaRegole} disabled={savingRegole} className="btn-primary !py-1.5 !px-3 text-xs">{savingRegole ? 'Salvo…' : 'Salva regole'}</button>
-              <button onClick={() => { setBonus('50'); setMMax('2'); setLimPmc('2') }} className="btn-secondary !py-1.5 !px-3 text-xs">Ripristina predefiniti</button>
+              <button onClick={() => { setBonus('50'); setMMax('2'); setLimPmc('2'); setLimAttivo(true) }} className="btn-secondary !py-1.5 !px-3 text-xs">Ripristina predefiniti</button>
               {msgRegole && <span className="text-xs text-gray-500">{msgRegole}</span>}
             </div>
           </div>

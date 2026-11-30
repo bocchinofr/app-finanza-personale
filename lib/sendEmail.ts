@@ -106,10 +106,17 @@ function dettaglioGlobaleHtml(d: DettaglioAlert): string {
   return blocchi.length ? `<div style="margin:16px 0; padding:12px 14px; background:#f7f6f0; border-radius:6px; font-size:13px;">${blocchi.join('')}</div>` : ''
 }
 
+function stressBloccoHtml(stress: StressCredito): string {
+  return `<div style="margin:16px 0; padding:12px 14px; background:#f7f6f0; border-radius:6px; font-size:13px;">
+      <div style="font-weight:600; margin-bottom:4px;">📊 Stress credito (HYG/IEF) — stato ${STRESS_STATO_LABEL[stress.stato]}</div>
+      <div style="font-size:12px; color:#55524a;">1 sett. ${fmtVarStress(stress.var1s)} · 1 mese ${fmtVarStress(stress.var1m)} · da inizio anno ${fmtVarStress(stress.varYtd)}</div>
+    </div>`
+}
+
 export async function sendAlertEmail(
   to: string,
   righe: AlertEmailRiga[],
-  opts?: { nomeUtente?: string | null; riservaDisponibile?: string | null; dettaglio?: DettaglioAlert | null; appUrl?: string | null }
+  opts?: { nomeUtente?: string | null; riservaDisponibile?: string | null; dettaglio?: DettaglioAlert | null; appUrl?: string | null; stress?: StressCredito | null }
 ) {
   if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
     console.error('GMAIL_USER o GMAIL_APP_PASSWORD mancanti: email non inviata')
@@ -164,6 +171,7 @@ export async function sendAlertEmail(
         ${righeHtml}
       </ul>
       ${opts?.dettaglio ? dettaglioGlobaleHtml(opts.dettaglio) : riservaHtml}
+      ${opts?.stress ? stressBloccoHtml(opts.stress) : ''}
       ${opts?.appUrl ? `<p style="font-size:13px;"><a href="${opts.appUrl}/dashboard/gestione?tab=portafoglio&sezione=alert" style="color:#4a5d43;">Apri il dettaglio in Portafoglio →</a></p>` : ''}
       <p style="font-size: 12px; color: #aaa; margin-top: 24px; border-top: 1px solid #eee; padding-top: 12px;">
         Notifica automatica da app-finanza-personale — la trovi anche nel campanello dell'app.

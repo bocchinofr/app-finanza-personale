@@ -2,7 +2,7 @@
 // Alert sull'indice di stress credito (HYG/IEF). Stessa logica edge-triggered degli altri alert:
 // notifica solo al passaggio "nessuna soglia superata" -> "almeno una superata".
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { sogliePerse, type StressCredito, type SoglieStress } from '@/lib/stressCredito'
+import { sogliePerse, calcolaStressCredito, type StressCredito, type SoglieStress } from '@/lib/stressCredito'
 import { sendStressCreditoEmail } from '@/lib/sendEmail'
 
 interface SettingsRow extends SoglieStress {
@@ -25,6 +25,12 @@ export async function utenteStressAttivo(admin: SupabaseClient, userId: string):
   return !!(data as { attivo: boolean } | null)?.attivo
 }
 
+/** Per la mail di alert portafoglio: indice di stress aggiornato se il monitoraggio dell'utente è attivo, altrimenti null. */
+export async function stressPerMailAlert(admin: SupabaseClient, userId: string): Promise<StressCredito | null> {
+  if (!(await utenteStressAttivo(admin, userId))) return null
+  try { return await calcolaStressCredito() } catch { return null }
+}
+
 export async function checkStressCreditoForUser(
   admin: SupabaseClient,
   userId: string,
@@ -32,7 +38,7 @@ export async function checkStressCreditoForUser(
 ): Promise<{ nuovaNotifica: boolean; emailInviata: boolean }> {
   const { data } = await admin
     .from('stress_credito_settings')
-    .select('user_id, attivo, in_breach, soglia_sett_pct, soglia_mese_pct, soglia_minimo_pct, soglia_massimo_pct')
+    .select('user_id, attivo, in_breach, soglia_sett_pct, soglia_mese_pct, soglia_sett_giu_pct, soglia_mese_giu_pct, soglia_minimo_pct, soglia_massimo_pct')
     .eq('user_id', userId)
     .maybeSingle()
   const s = data as SettingsRow | null

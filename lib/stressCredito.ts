@@ -153,8 +153,12 @@ export async function calcolaStressCredito(): Promise<StressCredito | null> {
 }
 
 export interface SoglieStress {
+  /** soglia "sale oltre" (positiva) — un valore negativo storico è letto come "scende oltre" */
   soglia_sett_pct: number | null
   soglia_mese_pct: number | null
+  /** soglia "scende oltre" (negativa) */
+  soglia_sett_giu_pct?: number | null
+  soglia_mese_giu_pct?: number | null
   soglia_minimo_pct: number | null
   soglia_massimo_pct: number | null
 }
@@ -179,8 +183,11 @@ export function sogliePerse(s: StressCredito, soglie: SoglieStress): BreachStres
   const prova = (etichetta: string, valore: number | null, soglia: number | null) => {
     if (supera(valore, soglia)) out.push({ etichetta, valore: valore as number, soglia: soglia as number, direzione: (soglia as number) >= 0 ? 'su' : 'giu' })
   }
+  // settimana e mese: soglia "su" e/o "giù", indipendenti (entrambe o una sola)
   prova('in 1 settimana', s.var1s, soglie.soglia_sett_pct)
+  prova('in 1 settimana', s.var1s, soglie.soglia_sett_giu_pct ?? null)
   prova('in 1 mese', s.var1m, soglie.soglia_mese_pct)
+  prova('in 1 mese', s.var1m, soglie.soglia_mese_giu_pct ?? null)
   // dal minimo annuo il valore è sempre >= 0: ha senso solo una soglia positiva
   if ((soglie.soglia_minimo_pct ?? 0) > 0) prova('dal minimo annuo', s.dalMinimoPct, soglie.soglia_minimo_pct)
   // dal massimo annuo il valore è sempre <= 0: ha senso solo una soglia negativa

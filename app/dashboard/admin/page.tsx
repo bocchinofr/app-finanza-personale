@@ -7,6 +7,7 @@ import Drawer from '@/components/ui/Drawer'
 import InfoBox from '@/components/ui/InfoBox'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import { IconSync } from '@/components/ui/Icons'
+import NewsletterPanel from '@/components/admin/NewsletterPanel'
 
 interface AdminStat {
   user_id: string
@@ -86,6 +87,7 @@ export default function AdminPage() {
   const [detailLoading, setDetailLoading] = useState(false)
   const [ricerca, setRicerca] = useState('')
   const [filtroFoglio, setFiltroFoglio] = useState<'tutti' | 'con' | 'senza'>('tutti')
+  const [vistaAdmin, setVistaAdmin] = useState<'utenti' | 'newsletter'>('utenti')
 
   useEffect(() => {
     if (!selectedUser) { setDetail(null); return }
@@ -166,7 +168,14 @@ export default function AdminPage() {
   return (
     <div className="max-w-[1680px] mx-auto flex flex-col gap-4">
       {/* Azioni */}
-      <div className="flex items-center justify-end gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <SegmentedControl<'utenti' | 'newsletter'>
+          ariaLabel="Sezione admin"
+          options={[{ value: 'utenti', label: 'Utenti' }, { value: 'newsletter', label: 'Newsletter' }]}
+          value={vistaAdmin}
+          onChange={setVistaAdmin}
+        />
+        <div className="flex items-center gap-3">
         {lastRefresh && (
           <span className="text-xs text-gray-400">
             Aggiornato alle {lastRefresh.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
@@ -175,7 +184,10 @@ export default function AdminPage() {
         <button onClick={load} className="btn-secondary inline-flex items-center gap-1.5">
           <IconSync size={16} /> Aggiorna
         </button>
+        </div>
       </div>
+
+      {vistaAdmin === 'newsletter' ? <NewsletterPanel stats={stats} /> : (<>
 
       {/* KPI */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -271,6 +283,7 @@ export default function AdminPage() {
           </tbody>
         </table>
       </section>
+      </>)}
 
       {/* Dettaglio utente */}
       <Drawer

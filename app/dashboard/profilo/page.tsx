@@ -60,11 +60,12 @@ interface Form {
   pensionTfr: boolean
   pensionType: 'categoria' | 'privato' | ''
   riskAnswers: Record<string, number>
+  newsletter: boolean
 }
 
 const EMPTY: Form = {
   nome: '', birthDate: '', employment: '', goals: [], goalsNote: '',
-  hasPension: false, pensionTfr: false, pensionType: '', riskAnswers: {},
+  hasPension: false, pensionTfr: false, pensionType: '', riskAnswers: {}, newsletter: true,
 }
 
 function rischioCompleto(answers: Record<string, number>) {
@@ -197,6 +198,7 @@ export default function ProfiloPage() {
           pensionTfr: data.pension_fund_tfr ?? false,
           pensionType: data.pension_fund_type ?? '',
           riskAnswers: data.risk_answers ?? {},
+          newsletter: data.newsletter_attiva ?? true,
         }
         setSaved(f)
         setForm(f)
@@ -259,6 +261,7 @@ export default function ProfiloPage() {
         has_pension_fund: form.hasPension,
         pension_fund_tfr: form.hasPension ? form.pensionTfr : false,
         pension_fund_type: form.hasPension ? form.pensionType : null,
+        newsletter_attiva: form.newsletter,
         risk_answers: Object.keys(form.riskAnswers).length > 0 ? form.riskAnswers : null,
         risk_profile_score: score,
         risk_profile_label: label,
@@ -450,6 +453,10 @@ export default function ProfiloPage() {
               {Object.entries(EMPLOYMENT_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </div>
+          <label className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer">
+            <input type="checkbox" checked={form.newsletter} onChange={e => upd('newsletter', e.target.checked)} className="mt-1" />
+            <span>Ricevi la newsletter con novità e funzioni dell&apos;app<span className="block text-xs text-gray-400">Gli alert del portafoglio non sono interessati.</span></span>
+          </label>
         </div>
         <FooterSalva onSalva={salva} onAnnulla={chiudi} saving={saving} error={error} />
       </Drawer>

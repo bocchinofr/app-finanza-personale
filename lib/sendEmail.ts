@@ -1,4 +1,6 @@
 import nodemailer from 'nodemailer'
+import { createHmac, timingSafeEqual } from 'crypto'
+import { renderNewsletter, applicaSegnaposto } from '@/lib/newsletterTemplate'
 import type { StressCredito, BreachStress } from '@/lib/stressCredito'
 import { avvisoImportoTesto, type DettaglioAlert, type DettaglioAsset } from '@/lib/alertDettaglio'
 
@@ -227,5 +229,48 @@ export async function sendStressCreditoEmail(
     to,
     subject: inCalo ? '📈 Stress credito in calo (HYG/IEF)' : '📉 Stress credito in aumento (HYG/IEF)',
     html,
+  })
+}
+
+// ===== Newsletter (inviata dalla sezione Admin) =====
+
+function segretoNewsletter() {
+  return process.env.NEWSLETTER_SECRET ?? process.env.CRON_SECRET ?? ''
+}
+
+export function tokenDisiscrizione(userId: string) {
+  return createHmac('sha256', segretoNewsletter()).update(userId).digest('hex')
+}
+
+export function tokenDisiscrizioneValido(userId: string, token: string) {
+  if (!segretoNewsletter() || !token) return false
+  const atteso = Buffer.from(tokenDisiscrizione(userId))
+  const dato = Buffer.from(token)
+  return atteso.length === dato.length && timingSafeEqual(atteso, dato)
+}
+
+export function appUrlNewsletter() {
+  return (process.env.APP_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? '').replace(/\/$/, '')
+}
+
+export async function sendNewsletterEmail(
+  to: string,
+  d: { oggetto: string; corpo: string; userId: string; nome?: string | null; prefissoOggetto?: string }
+) {
+  if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) throw new Error('GMAIL_USER o GMAIL_APP_PASSWORD mancanti')
+  const appUrl = appUrlNewsletter()
+  if (!appUrl) throw new Error('APP_URL mancante (serve per link e annulla iscrizione)')
+  if (!segretoNewsletter()) throw new Error('NEWSLETTER_SECRET o CRON_SECRET mancante')
+
+  const unsubUrl = `${appUrl}/api/newsletter/unsubscribe?u=${encodeURIComponent(d.userId)}&t=${tokenDisiscrizione(d.userId)}`
+  await getTransporter().sendMail({
+    from: `"Foglio Vivo" <${process.env.GMAIL_USER}>`,
+    to,
+    subject: `${d.prefissoOggetto ?? ''}${applicaSegnaposto(d.oggetto, d.nome, appUrl)}`,
+    html: renderNewsletter({ corpo: d.corpo, nome: d.nome, appUrl, unsubUrl }),
+    headers: {
+      'List-Unsubscribe': `<${unsubUrl}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
   })
 }

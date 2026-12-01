@@ -11,10 +11,16 @@ import {
   betaPosizione, calcolaGrigliaMercato, calcolaScenari, calcolaSizing,
   corrPosizione, qualitaCopertura,
 } from '@/lib/speculativoCalculations'
-import SpeculativoInfoBox from '@/components/speculativo/SpeculativoInfoBox'
+import KpiCard, { fmtEuro, fmtSigned } from '@/components/ui/KpiCard'
+import SegmentedControl from '@/components/ui/SegmentedControl'
+import InfoBox from '@/components/ui/InfoBox'
+import Drawer from '@/components/ui/Drawer'
+import { Pill } from '@/components/fire/FireKpis'
+import { IconSliders } from '@/components/ui/Icons'
 
 type QuoteInfo = { price: number }
 type Fonte = 'riserva' | 'liquidita' | 'entrambe'
+type Vista = 'scenari' | 'mercato' | 'confronto'
 
 interface AssetRow { id: string; nome: string; ticker: string; valore: number; azionario: boolean }
 interface Dati { patrimonio: number; riserva: number; liquidita: number; riservaAsset: number; assets: AssetRow[] }
@@ -25,17 +31,15 @@ interface Candidato {
 
 const CAND_VUOTO = (tipo: TipoStrumento): Candidato => ({ tipo, ticker: '', prezzo: '', corr: null, stato: 'idle', errore: '' })
 
-const fmtEuro = (n: number) => `${n < 0 ? '-' : ''}€${Math.abs(Math.round(n)).toLocaleString('it-IT')}`
-const fmtDelta = (n: number) => `${n > 0 ? '+' : ''}${fmtEuro(n)}`
-const fmtPct = (n: number, d = 1) => `${n > 0 ? '+' : ''}${n.toFixed(d).replace('.', ',')}%`
+const fmtPctD = (n: number, d = 1) => `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(d).replace('.', ',')}%`
 const fmt2 = (n: number | null) => (n === null ? 'n.d.' : n.toFixed(2).replace('.', ','))
 const num = (s: string) => Number(s.replace(',', '.')) || 0
 
-const BADGE: Record<QualitaCopertura, { testo: string; cls: string }> = {
-  buona: { testo: 'Copertura affidabile', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  parziale: { testo: 'Copertura parziale', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-  debole: { testo: 'Copertura debole', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
-  inversa: { testo: 'Non copre: si muove come i long', cls: 'bg-red-50 text-red-700 border-red-200' },
+const BADGE: Record<QualitaCopertura, { testo: string; tone: 'positive' | 'warning' | 'negative' }> = {
+  buona: { testo: 'Affidabile', tone: 'positive' },
+  parziale: { testo: 'Parziale', tone: 'warning' },
+  debole: { testo: 'Debole', tone: 'warning' },
+  inversa: { testo: 'Non copre', tone: 'negative' },
 }
 
 function valoreAsset(a: AssetPortafoglio, prezzi: Record<string, QuoteInfo>): number {
@@ -58,26 +62,31 @@ function ultimiPerChiave<T extends { anno: number; mese: string }>(righe: T[], c
 function Riga({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 py-2">
-      <span className="text-sm text-stone-500">{label}</span>
+      <span className="text-[13px] text-gray-500">{label}</span>
       <div className="text-right">{children}</div>
     </div>
   )
 }
 
-function NumInput({ value, onChange, suffix }: { value: number; onChange: (v: number) => void; suffix: string }) {
+function NumInput({ label, value, onChange, suffix }: { label: string; value: number; onChange: (v: number) => void; suffix: string }) {
   return (
-    <div className="relative w-24">
-      <input
-        type="number" step="0.1" min="0" value={value}
-        onChange={e => onChange(Number(e.target.value))}
-        className="input !py-1 pr-6 text-right font-mono"
-      />
-      <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-stone-400">{suffix}</span>
-    </div>
+    <label className="block text-[12px] text-gray-500">
+      {label}
+      <div className="relative mt-1">
+        <input
+          type="number" step="0.1" min="0" value={value}
+          onChange={e => onChange(Number(e.target.value))}
+          className="input !py-1.5 pr-7 text-right font-mono"
+        />
+        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">{suffix}</span>
+      </div>
+    </label>
   )
 }
 
-const CARD = 'rounded-xl border border-stone-200 bg-white p-4'
+const TH = 'table-th !text-right'
+const TD = 'table-td !text-right font-mono tabular-nums'
+const TDL = 'table-td !text-left font-sans text-gray-500'
 
 export default function SpeculativoPage() {
   const supabase = createClient()
@@ -92,6 +101,7 @@ export default function SpeculativoPage() {
 
   const [selez, setSelez] = useState<Set<string>>(new Set())
   const [paniereAperto, setPaniereAperto] = useState(false)
+  const [vista, setVista] = useState<Vista>('scenari')
 
   const [cands, setCands] = useState<Candidato[]>([CAND_VUOTO('etf_inverso'), CAND_VUOTO('azione')])
   const [sel, setSel] = useState(0)
@@ -232,233 +242,285 @@ export default function SpeculativoPage() {
   const nomeScenario = { stop: 'Stop', neutro: 'Neutro', target: 'Target' }
 
   return (
-    <div className="space-y-4">
-      {/* Intestazione fissa */}
-      <div className="sticky top-[65px] lg:top-0 z-20 -mx-4 md:-mx-6 -mt-4 md:-mt-6 px-4 md:px-6 py-3 bg-surface-50 border-b border-surface-200">
-        <div className="flex items-center gap-1.5">
-          <h1 className="font-serif text-xl text-stone-800">Short complementari</h1>
-          <SpeculativoInfoBox />
-          <p className="ml-2 hidden sm:block text-sm text-stone-500">
-            Simulazione: quanto capitale libero usare per uno short che affianca il portafoglio.
-          </p>
+    <div className="max-w-[1680px] mx-auto flex flex-col gap-4 xl:h-[calc(100dvh-104px)]">
+      {/* Zona KPI: capitale in evidenza + 3 KPI compatti */}
+      <div className="grid gap-3 xl:grid-cols-[5fr_7fr] shrink-0">
+        <KpiCard
+          variant="featured"
+          label="Capitale impiegato nello short"
+          value={fmtEuro(capitaleEff)}
+          color="#3f6b4f"
+          delta={null}
+          badge={
+            override === null
+              ? <Pill tone="neutral">Suggerito · limita il {sizing.vincolo === 'rischio' ? 'rischio' : 'capitale'}</Pill>
+              : <Pill tone="warning">Scelto da te · suggerito {fmtEuro(sizing.importo)}</Pill>
+          }
+          headerRight={<ShortInfoBox />}
+          extra={
+            <div>
+              <div className="relative">
+                <input
+                  type="range" min={0} max={maxSlider} step={Math.max(50, Math.round(maxSlider / 200))}
+                  value={Math.min(capitale, maxSlider)} onChange={e => setOverride(Number(e.target.value))}
+                  className="w-full accent-brand-600" aria-label="Capitale impiegato"
+                />
+                <div className="pointer-events-none relative h-2">
+                  <span className="absolute top-0 h-2 w-0.5 -translate-x-1/2 bg-red-500" style={{ left: pos(sizing.limiteRischio) }} />
+                  <span className="absolute top-0 h-2 w-0.5 -translate-x-1/2 bg-amber-500" style={{ left: pos(sizing.limiteCapitale) }} />
+                </div>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-gray-500">
+                <span><span className="text-red-500">▮</span> Limite rischio <span className="font-mono text-gray-800">{fmtEuro(sizing.limiteRischio)}</span></span>
+                <span><span className="text-amber-500">▮</span> Limite capitale <span className="font-mono text-gray-800">{fmtEuro(sizing.limiteCapitale)}</span></span>
+                {override !== null && (
+                  <button type="button" onClick={() => setOverride(null)} className="font-medium text-brand-700 hover:underline">Ripristina suggerito</button>
+                )}
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-3 border-t border-surface-100 pt-3 text-[12px] text-gray-500">
+                <p>Quantità <span className="block font-mono text-[13px] font-semibold text-gray-900">{quantita === null ? 'serve il prezzo' : quantita.toLocaleString('it-IT')}</span></p>
+                <p>Disponibile usato <span className="block font-mono text-[13px] font-semibold text-gray-900">{pctDisp.toFixed(0)}%</span></p>
+              </div>
+            </div>
+          }
+        />
+        <div className="grid gap-3 sm:grid-cols-3">
+          <KpiCard
+            variant="compact" label="Perdita a stop" value={fmtSigned(-perdStop)} tone="negative" color="#b91c1c" delta={null}
+            badge={<Pill tone="negative">{fmtPctD(-pctPatr(perdStop), 2)} patr.</Pill>}
+            minis={[{ label: 'Stop loss', value: `−${stopPct.toString().replace('.', ',')}%` }]}
+          />
+          <KpiCard
+            variant="compact" label="Utile a target" value={fmtSigned(utileTarget)} tone="positive" color="#3f6b4f" delta={null}
+            badge={<Pill tone="positive">{fmtPctD(pctPatr(utileTarget), 2)} patr.</Pill>}
+            minis={[{ label: 'Target', value: `+${targetPct.toString().replace('.', ',')}%` }]}
+          />
+          <KpiCard
+            variant="compact" label="Copertura sui long" color="#b45309" delta={null}
+            value={betaPos === null ? 'Da analizzare' : `beta ${fmt2(betaPos)}`}
+            badge={q ? <Pill tone={BADGE[q].tone}>{BADGE[q].testo}</Pill> : <Pill>N/D</Pill>}
+            minis={cand.corr
+              ? [{ label: 'Correlazione', value: fmt2(corrPosizione(cand.tipo, cand.corr)) }, { label: 'Giorni', value: String(cand.corr.n) }]
+              : [{ label: 'Premi Analizza', value: '→' }]}
+          />
         </div>
       </div>
 
-      {/* Parametri + strumento */}
-      <div className="grid gap-4 xl:grid-cols-3">
-        <div className={`${CARD} divide-y divide-stone-100`}>
-          <Riga label="Patrimonio totale"><span className="font-mono text-sm text-stone-800">{fmtEuro(patrimonio)}</span></Riga>
-          <Riga label="Capitale disponibile">
-            <div className="flex flex-col items-end gap-1">
-              <span className="font-mono text-sm text-stone-800">{fmtEuro(disponibile)}</span>
-              <div className="flex rounded-lg bg-surface-50 p-0.5 text-xs">
-                {([['riserva', 'Riserva'], ['liquidita', 'Liquidità'], ['entrambe', 'Entrambe']] as [Fonte, string][]).map(([k, l]) => (
-                  <button
-                    key={k} onClick={() => { setFonte(k); setOverride(null) }}
-                    className={`rounded-md px-2 py-0.5 transition-colors ${fonte === k ? 'bg-white text-brand-700 font-medium shadow-sm' : 'text-stone-500'}`}
-                  >
-                    {l}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </Riga>
-          <div>
-            <button onClick={() => setPaniereAperto(v => !v)} className="flex w-full items-center justify-between gap-3 py-2 text-left">
-              <span className="text-sm text-stone-500">Paniere long</span>
-              <span className="font-mono text-sm text-stone-800">
-                {long.length} asset · {fmtEuro(valoreLong)} <span className="text-stone-400">{paniereAperto ? '▴' : '▾'}</span>
-              </span>
-            </button>
-            {paniereAperto && (
-              <div className="mb-2 rounded-lg bg-surface-50 p-2">
-                <div className="mb-1 flex gap-3 text-xs text-brand-700">
-                  <button onClick={() => cambiaPaniere(new Set(dati.assets.filter(a => a.azionario).map(a => a.id)))}>Solo azionari</button>
-                  <button onClick={() => cambiaPaniere(new Set(dati.assets.map(a => a.id)))}>Tutti</button>
-                  <button onClick={() => cambiaPaniere(new Set())}>Nessuno</button>
-                </div>
-                <div className="max-h-44 overflow-y-auto">
-                  {dati.assets.map(a => (
-                    <label key={a.id} className="flex items-center gap-2 py-1 text-xs text-stone-600">
-                      <input type="checkbox" checked={selez.has(a.id)} onChange={() => toggleAsset(a.id)} className="accent-brand-600" />
-                      <span className="min-w-0 flex-1 truncate">{a.nome}{!a.ticker && <span className="text-amber-600"> · senza ticker</span>}</span>
-                      <span className="font-mono text-stone-500">{fmtEuro(a.valore)}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
+      {/* Riga principale: scenari + colonna destra (strumento, ipotesi) */}
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px] xl:flex-1 xl:min-h-0">
+        <div className="card flex flex-col xl:min-h-0">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <p className="num-display text-base font-semibold text-gray-900">
+              {vista === 'scenari' ? 'Scenari sul patrimonio' : vista === 'mercato' ? 'Se i tuoi long si muovono di…' : 'Confronto A / B'}
+            </p>
+            <SegmentedControl<Vista>
+              ariaLabel="Vista"
+              value={vista} onChange={setVista}
+              options={[{ value: 'scenari', label: 'Scenari' }, { value: 'mercato', label: 'Mercato' }, { value: 'confronto', label: 'Confronto A/B' }]}
+            />
+          </div>
+
+          <div className="overflow-x-auto xl:flex-1 xl:min-h-0 xl:overflow-y-auto">
+            {vista === 'scenari' && (
+              <>
+                <table className="w-full">
+                  <thead>
+                    <tr>
+                      <th className="table-th" />
+                      {scenari.map(s => <th key={s.chiave} className={TH}>{nomeScenario[s.chiave]}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className={TDL}>Posizione</td>
+                      {scenari.map(s => <td key={s.chiave} className={TD}>{fmtSigned(s.pnlShort)}</td>)}
+                    </tr>
+                    <tr>
+                      <td className={TDL}>Long</td>
+                      {scenari.map(s => (
+                        <td key={s.chiave} className={TD}>
+                          {s.mercatoPct === null && s.chiave !== 'neutro' ? 'n.d.' : fmtSigned(s.pnlLong)}
+                          {s.mercatoPct !== null && s.chiave !== 'neutro' && <span className="block text-[11px] text-gray-400">{fmtPctD(s.mercatoPct, 0)}</span>}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td className={`${TDL} !text-gray-800 font-semibold`}>Variazione</td>
+                      {scenari.map(s => (
+                        <td key={s.chiave} className={`${TD} font-semibold ${s.deltaNetto < 0 ? 'text-red-700' : s.deltaNetto > 0 ? 'text-green-700' : 'text-gray-800'}`}>
+                          {fmtSigned(s.deltaNetto)}
+                          <span className="block text-[11px] font-normal text-gray-400">{fmtPctD(pctPatr(s.deltaNetto), 2)}</span>
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td className={TDL}>Patrimonio</td>
+                      {scenari.map(s => <td key={s.chiave} className={TD}>{fmtEuro(s.patrimonioFinale)}</td>)}
+                    </tr>
+                  </tbody>
+                </table>
+                {betaPos === null && <p className="mt-3 text-xs text-amber-700">Premi Analizza per stimare l&apos;effetto sui long: per ora vedi solo la posizione.</p>}
+                {betaPos !== null && Math.abs(betaPos) < 0.15 && <p className="mt-3 text-xs text-amber-700">Beta vicino a zero: effetto sui long non stimabile.</p>}
+              </>
+            )}
+
+            {vista === 'mercato' && (
+              <table className="w-full">
+                <thead>
+                  <tr>
+                    <th className="table-th">Mercato</th><th className={TH}>Senza short</th><th className={TH}>Con short</th><th className={TH}>Differenza</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {griglia.map(r => {
+                    const diff = r.conShort === null ? null : r.conShort - r.senzaShort
+                    return (
+                      <tr key={r.mercatoPct}>
+                        <td className={TDL}>{fmtPctD(r.mercatoPct, 0)}</td>
+                        <td className={`${TD} text-gray-500`}>{fmtEuro(r.senzaShort)}</td>
+                        <td className={`${TD} text-gray-800`}>{r.conShort === null ? 'n.d.' : fmtEuro(r.conShort)}</td>
+                        <td className={`${TD} ${diff === null ? '' : diff < 0 ? 'text-red-700' : 'text-green-700'}`}>{diff === null ? 'n.d.' : fmtSigned(diff)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+
+            {vista === 'confronto' && (
+              <>
+                <table className="w-full">
+                  <thead>
+                    <tr><th className="table-th" /><th className={TH}>A</th><th className={TH}>B</th></tr>
+                  </thead>
+                  <tbody>
+                    {([
+                      ['Strumento', (c: Candidato) => c.ticker || '—'],
+                      ['Tipo', (c: Candidato) => (c.tipo === 'etf_inverso' ? 'ETF inverso' : 'Azione')],
+                      ['Correlazione', (c: Candidato) => fmt2(corrPosizione(c.tipo, c.corr))],
+                      ['Beta sui long', (c: Candidato) => fmt2(betaPosizione(c.tipo, c.corr))],
+                      ['Se long −10%', (c: Candidato) => { const b = betaPosizione(c.tipo, c.corr); return b === null ? 'n.d.' : fmtSigned((capitaleEff * b * -10) / 100) }],
+                    ] as [string, (c: Candidato) => string][]).map(([label, fn]) => (
+                      <tr key={label}>
+                        <td className={TDL}>{label}</td>
+                        {cands.map((c, i) => <td key={i} className={`${TD} text-gray-800`}>{fn(c)}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="mt-3 text-[11px] text-gray-400">Stesso capitale e stesso stop per entrambi. Promemoria fiscale generale, non consulenza: verifica con il commercialista.</p>
+              </>
             )}
           </div>
-          <Riga label="Perdita max (% patrimonio)"><NumInput value={rischioPct} onChange={v => { setRischioPct(v); setOverride(null) }} suffix="%" /></Riga>
-          <Riga label="Tetto su disponibile"><NumInput value={tettoPct} onChange={v => { setTettoPct(v); setOverride(null) }} suffix="%" /></Riga>
-          <Riga label="Stop loss"><NumInput value={stopPct} onChange={v => { setStopPct(v); setOverride(null) }} suffix="%" /></Riga>
-          <Riga label="Target"><NumInput value={targetPct} onChange={setTargetPct} suffix="%" /></Riga>
         </div>
 
-        <div className={CARD}>
-          <div className="flex rounded-lg bg-surface-50 p-0.5 text-sm">
-            {['A', 'B'].map((l, i) => (
-              <button
-                key={l} onClick={() => { setSel(i); setOverride(null) }}
-                className={`flex-1 rounded-md px-3 py-1 transition-colors ${sel === i ? 'bg-white text-brand-700 font-medium shadow-sm' : 'text-stone-500'}`}
-              >
-                Strumento {l}
+        <div className="grid gap-3 xl:grid-rows-[auto_minmax(0,1fr)] xl:min-h-0">
+          {/* Strumento */}
+          <div className="card">
+            <div className="flex items-center justify-between gap-2">
+              <p className="num-display text-base font-semibold text-gray-900">Strumento</p>
+              <SegmentedControl<string>
+                ariaLabel="Strumento"
+                value={String(sel)} onChange={v => { setSel(Number(v)); setOverride(null) }}
+                options={[{ value: '0', label: 'A' }, { value: '1', label: 'B' }]}
+              />
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <label className="block text-[12px] text-gray-500">Tipo
+                <select value={cand.tipo} onChange={e => aggiorna(sel, { tipo: e.target.value as TipoStrumento, corr: null })} className="input mt-1 !py-1.5">
+                  <option value="etf_inverso">ETF inverso</option>
+                  <option value="azione">Azione short</option>
+                </select>
+              </label>
+              <label className="block text-[12px] text-gray-500">Ticker
+                <input value={cand.ticker} onChange={e => aggiorna(sel, { ticker: e.target.value.toUpperCase(), corr: null })} className="input mt-1 !py-1.5 font-mono" />
+              </label>
+              <label className="block text-[12px] text-gray-500">Prezzo
+                <input value={cand.prezzo} onChange={e => aggiorna(sel, { prezzo: e.target.value })} inputMode="decimal" className="input mt-1 !py-1.5 font-mono" />
+              </label>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => analizza(sel)} disabled={!cand.ticker.trim() || cand.stato === 'loading' || !basketLong} className="btn-primary !py-1.5">
+                {cand.stato === 'loading' ? 'Analisi…' : 'Analizza'}
               </button>
-            ))}
-          </div>
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            <label className="block text-xs text-stone-500">Tipo
-              <select value={cand.tipo} onChange={e => aggiorna(sel, { tipo: e.target.value as TipoStrumento, corr: null })} className="input mt-1 !py-1">
-                <option value="etf_inverso">ETF inverso</option>
-                <option value="azione">Azione short</option>
-              </select>
-            </label>
-            <label className="block text-xs text-stone-500">Ticker (Yahoo)
-              <input value={cand.ticker} onChange={e => aggiorna(sel, { ticker: e.target.value.toUpperCase(), corr: null })} className="input mt-1 !py-1 font-mono" />
-            </label>
-            <label className="block text-xs text-stone-500">Prezzo
-              <input value={cand.prezzo} onChange={e => aggiorna(sel, { prezzo: e.target.value })} inputMode="decimal" className="input mt-1 !py-1 font-mono" />
-            </label>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button onClick={() => analizza(sel)} disabled={!cand.ticker.trim() || cand.stato === 'loading' || !basketLong} className="btn-secondary !py-1">
-              {cand.stato === 'loading' ? 'Analisi…' : 'Analizza'}
-            </button>
-            {q && <span className={`text-xs rounded-full border px-2.5 py-0.5 ${BADGE[q].cls}`}>{BADGE[q].testo}</span>}
-            {cand.stato === 'errore' && <span className="text-xs text-red-600">{cand.errore}</span>}
-            {!basketLong && <span className="text-xs text-amber-700">Seleziona almeno un asset con ticker nel paniere.</span>}
-          </div>
-          {cand.corr && (
-            <p className="mt-2 font-mono text-xs text-stone-500">
-              correlazione {fmt2(corrPosizione(cand.tipo, cand.corr))} · beta {fmt2(betaPos)} · {cand.corr.n} giorni
+              {cand.stato === 'errore' && <span className="text-xs text-red-600">{cand.errore}</span>}
+              {!basketLong && <span className="text-xs text-amber-700">Scegli almeno un asset con ticker nel paniere.</span>}
+            </div>
+            <p className="mt-2.5 text-[11px] leading-snug text-gray-400">
+              {cand.tipo === 'etf_inverso' ? 'Ricalcolo giornaliero: su settimane o mesi può discostarsi dal rendimento atteso. ' : ''}
+              {NOTA_FISCALE[cand.tipo]}
             </p>
-          )}
-          <p className="mt-2 text-xs leading-snug text-stone-400">
-            {cand.tipo === 'etf_inverso' ? 'Ricalcolo giornaliero: su settimane o mesi può discostarsi dal rendimento atteso. ' : ''}
-            {NOTA_FISCALE[cand.tipo]}
-          </p>
-        </div>
-
-        {/* Capitale e slider */}
-        <div className={CARD}>
-          <p className="text-sm text-stone-500">Capitale impiegato</p>
-          <p className="font-serif text-3xl text-stone-800">{fmtEuro(capitaleEff)}</p>
-          <p className="text-xs text-stone-400">
-            {override === null ? `suggerito, limita il ${sizing.vincolo === 'rischio' ? 'rischio' : 'tetto sul capitale'}` : `scelto da te (suggerito ${fmtEuro(sizing.importo)})`}
-            {override !== null && <button onClick={() => setOverride(null)} className="ml-1 text-brand-700 hover:underline">ripristina</button>}
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-stone-100 pt-3">
-            <div><p className="text-xs text-stone-400">Quantità</p><p className="font-mono text-sm text-stone-800">{quantita === null ? 'serve prezzo' : quantita.toLocaleString('it-IT')}</p></div>
-            <div><p className="text-xs text-stone-400">Disponibile usato</p><p className="font-mono text-sm text-stone-800">{pctDisp.toFixed(0)}%</p></div>
-            <div><p className="text-xs text-stone-400">Perdita a stop</p><p className="font-mono text-sm text-red-700">{fmtEuro(-perdStop)}</p><p className="font-mono text-xs text-stone-400">{fmtPct(-pctPatr(perdStop), 2)} patr.</p></div>
-            <div><p className="text-xs text-stone-400">Utile a target</p><p className="font-mono text-sm text-emerald-700">{fmtDelta(utileTarget)}</p><p className="font-mono text-xs text-stone-400">{fmtPct(pctPatr(utileTarget), 2)} patr.</p></div>
           </div>
-          <div className="relative mt-4">
-            <input
-              type="range" min={0} max={maxSlider} step={Math.max(50, Math.round(maxSlider / 200))}
-              value={Math.min(capitale, maxSlider)} onChange={e => setOverride(Number(e.target.value))}
-              className="w-full accent-brand-600" aria-label="Capitale impiegato"
-            />
-            <div className="pointer-events-none relative h-2">
-              <span className="absolute top-0 h-2 w-0.5 -translate-x-1/2 bg-red-500" style={{ left: pos(sizing.limiteRischio) }} />
-              <span className="absolute top-0 h-2 w-0.5 -translate-x-1/2 bg-accent2-600" style={{ left: pos(sizing.limiteCapitale) }} />
+
+          {/* Ipotesi */}
+          <div className="card xl:overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <p className="num-display text-base font-semibold text-gray-900">Ipotesi</p>
+              <IconSliders size={16} className="text-gray-400" />
+            </div>
+            <div className="mt-1 divide-y divide-surface-100">
+              <Riga label="Patrimonio totale"><span className="font-mono text-[13px] text-gray-900">{fmtEuro(patrimonio)}</span></Riga>
+              <div className="py-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[13px] text-gray-500">Capitale disponibile</span>
+                  <span className="font-mono text-[13px] text-gray-900">{fmtEuro(disponibile)}</span>
+                </div>
+                <div className="mt-2">
+                  <SegmentedControl<Fonte>
+                    ariaLabel="Fonte del capitale"
+                    value={fonte} onChange={v => { setFonte(v); setOverride(null) }}
+                    options={[{ value: 'riserva', label: 'Riserva' }, { value: 'liquidita', label: 'Liquidità' }, { value: 'entrambe', label: 'Entrambe' }]}
+                  />
+                </div>
+              </div>
+              <Riga label="Paniere long">
+                <button type="button" onClick={() => setPaniereAperto(true)} className="btn-secondary !py-1 !px-2.5 !text-xs">
+                  {long.length} asset · {fmtEuro(valoreLong)}
+                </button>
+              </Riga>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <NumInput label="Perdita max (% patr.)" value={rischioPct} onChange={v => { setRischioPct(v); setOverride(null) }} suffix="%" />
+              <NumInput label="Tetto su disponibile" value={tettoPct} onChange={v => { setTettoPct(v); setOverride(null) }} suffix="%" />
+              <NumInput label="Stop loss" value={stopPct} onChange={v => { setStopPct(v); setOverride(null) }} suffix="%" />
+              <NumInput label="Target" value={targetPct} onChange={setTargetPct} suffix="%" />
             </div>
           </div>
-          <div className="mt-2 space-y-0.5 text-sm text-stone-600">
-            <p><span className="text-red-600">▮</span> Limite rischio <span className="font-mono">{fmtEuro(sizing.limiteRischio)}</span></p>
-            <p><span className="text-accent2-600">▮</span> Limite capitale <span className="font-mono">{fmtEuro(sizing.limiteCapitale)}</span></p>
-            <p className="text-xs text-stone-400">Il più basso è il suggerito.</p>
-          </div>
         </div>
       </div>
 
-      {/* Scenari, mercato, confronto */}
-      <div className="grid gap-4 xl:grid-cols-3">
-        {/* Scenari */}
-        <div className={CARD}>
-        <p className="mb-2 text-sm font-medium text-stone-700">Scenari sul patrimonio</p>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-right text-stone-400">
-              <th className="w-20 pb-1 text-left font-medium" />
-              {scenari.map(s => <th key={s.chiave} className="pb-1 font-medium">{nomeScenario[s.chiave]}</th>)}
-            </tr>
-          </thead>
-          <tbody className="font-mono text-right">
-            <tr className="border-t border-stone-100">
-              <td className="py-1 text-left font-sans text-stone-500">Posizione</td>
-              {scenari.map(s => <td key={s.chiave} className="py-1">{fmtDelta(s.pnlShort)}</td>)}
-            </tr>
-            <tr className="border-t border-stone-100">
-              <td className="py-1 text-left font-sans text-stone-500">Long</td>
-              {scenari.map(s => (
-                <td key={s.chiave} className="py-1">
-                  {s.mercatoPct === null && s.chiave !== 'neutro' ? 'n.d.' : fmtDelta(s.pnlLong)}
-                  {s.mercatoPct !== null && s.chiave !== 'neutro' && <span className="block text-xs text-stone-400">{fmtPct(s.mercatoPct, 0)}</span>}
-                </td>
-              ))}
-            </tr>
-            <tr className="border-t border-stone-100 font-semibold">
-              <td className="py-1 text-left font-sans text-stone-600">Variazione</td>
-              {scenari.map(s => (
-                <td key={s.chiave} className={`py-1 ${s.deltaNetto < 0 ? 'text-red-700' : s.deltaNetto > 0 ? 'text-emerald-700' : 'text-stone-800'}`}>
-                  {fmtDelta(s.deltaNetto)}
-                  <span className="block text-xs font-normal text-stone-400">{fmtPct(pctPatr(s.deltaNetto), 2)}</span>
-                </td>
-              ))}
-            </tr>
-            <tr className="border-t border-stone-100">
-              <td className="py-1 text-left font-sans text-stone-500">Patrimonio</td>
-              {scenari.map(s => <td key={s.chiave} className="py-1">{fmtEuro(s.patrimonioFinale)}</td>)}
-            </tr>
-          </tbody>
-        </table>
-        {betaPos === null && <p className="mt-2 text-xs text-amber-700">Premi Analizza per stimare l&apos;effetto sui long: per ora vedi solo la posizione.</p>}
-        {betaPos !== null && Math.abs(betaPos) < 0.15 && <p className="mt-2 text-xs text-amber-700">Beta vicino a zero: effetto sui long non stimabile.</p>}
-      </div>
-        <div className={CARD}>
-          <p className="mb-2 text-sm font-medium text-stone-700">Se i tuoi long si muovono di…</p>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-right text-stone-400">
-                <th className="pb-1 text-left font-medium">Mercato</th><th className="pb-1 font-medium">Senza short</th><th className="pb-1 font-medium">Con short</th>
-              </tr>
-            </thead>
-            <tbody className="font-mono text-right">
-              {griglia.map(r => (
-                <tr key={r.mercatoPct} className="border-t border-stone-100">
-                  <td className="py-1 text-left">{fmtPct(r.mercatoPct, 0)}</td>
-                  <td className="py-1 text-stone-500">{fmtEuro(r.senzaShort)}</td>
-                  <td className="py-1 text-stone-800">{r.conShort === null ? 'n.d.' : fmtEuro(r.conShort)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {/* Popup paniere long */}
+      <Drawer
+        open={paniereAperto} onClose={() => setPaniereAperto(false)} variant="center"
+        title="Paniere long" subtitle="Gli asset usati per stimare correlazione e beta. Dopo ogni modifica premi di nuovo Analizza."
+      >
+        <div className="mb-2 flex gap-4 text-xs font-medium text-brand-700">
+          <button type="button" onClick={() => cambiaPaniere(new Set(dati.assets.filter(a => a.azionario).map(a => a.id)))}>Solo azionari</button>
+          <button type="button" onClick={() => cambiaPaniere(new Set(dati.assets.map(a => a.id)))}>Tutti</button>
+          <button type="button" onClick={() => cambiaPaniere(new Set())}>Nessuno</button>
         </div>
-
-        <div className={CARD}>
-          <p className="mb-2 text-sm font-medium text-stone-700">Confronto A / B (stesso capitale e stop)</p>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-right text-stone-400"><th className="pb-1 text-left font-medium" /><th className="pb-1 font-medium">A</th><th className="pb-1 font-medium">B</th></tr>
-            </thead>
-            <tbody className="font-mono text-right">
-              {([
-                ['Tipo', (c: Candidato) => (c.tipo === 'etf_inverso' ? 'ETF inv.' : 'Azione')],
-                ['Correlazione', (c: Candidato) => fmt2(corrPosizione(c.tipo, c.corr))],
-                ['Beta sui long', (c: Candidato) => fmt2(betaPosizione(c.tipo, c.corr))],
-                ['Se long -10%', (c: Candidato) => { const b = betaPosizione(c.tipo, c.corr); return b === null ? 'n.d.' : fmtDelta((capitaleEff * b * -10) / 100) }],
-              ] as [string, (c: Candidato) => string][]).map(([label, fn]) => (
-                <tr key={label} className="border-t border-stone-100">
-                  <td className="py-1 text-left font-sans text-stone-500">{label}</td>
-                  {cands.map((c, i) => <td key={i} className="py-1 text-stone-800">{fn(c)}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-2 text-xs text-stone-400">Promemoria fiscale generale, non consulenza: verifica con il commercialista.</p>
+        <div className="divide-y divide-surface-100">
+          {dati.assets.map(a => (
+            <label key={a.id} className="flex items-center gap-2.5 py-2 text-[13px] text-gray-700">
+              <input type="checkbox" checked={selez.has(a.id)} onChange={() => toggleAsset(a.id)} className="accent-brand-600" />
+              <span className="min-w-0 flex-1 truncate">{a.nome}{!a.ticker && <span className="text-amber-600"> · senza ticker</span>}</span>
+              <span className="font-mono text-gray-500">{fmtEuro(a.valore)}</span>
+            </label>
+          ))}
         </div>
-      </div>
+      </Drawer>
     </div>
+  )
+}
+
+function ShortInfoBox() {
+  return (
+    <InfoBox title="Come funziona">
+      <p><strong>Solo una simulazione</strong>: non tocca il portafoglio. Ti dice quanto capitale libero usare per uno short di breve periodo e cosa succede al patrimonio se va in stop o in target.</p>
+      <p><strong>Quanto allocare</strong>: il suggerito è il più basso tra due limiti. <em>Rischio</em> = perdita max accettata ÷ stop. <em>Capitale</em> = quota massima del disponibile. Lo slider ti fa provare altri importi.</p>
+      <p><strong>Effetto sui long</strong>: si stima col beta a 1 anno tra la posizione e il paniere long. Se lo short perde il 10% e il beta è circa −1, i long avrebbero guadagnato circa il 10%. È una stima storica, non una previsione.</p>
+      <p><strong>Copertura</strong>: una singola azione ha spesso correlazione imperfetta; gli ETF inversi ricalcolano ogni giorno e su settimane possono scostarsi.</p>
+      <p><strong>Non considera</strong>: gap oltre lo stop, costi di finanziamento, cambio. La nota fiscale è solo un promemoria.</p>
+    </InfoBox>
   )
 }

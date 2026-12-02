@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase'
 import { AssetPortafoglio, Movimento, statoAttuale } from '@/types'
-import { trovaAssetCorrispondente, estraiQuantitaPrezzo, calcolaNuovoStato, estraiPattern, movimentoPrecedeAcquisto, probabilePrimoAcquisto, parseDataIt, candidatiPerComponente, trovaRegola, RegolaMatching } from '@/lib/riconciliazione'
+import { trovaAssetCorrispondente, trovaCandidatiCorrispondenti, estraiQuantitaPrezzo, calcolaNuovoStato, estraiPattern, movimentoPrecedeAcquisto, probabilePrimoAcquisto, parseDataIt, candidatiPerComponente, trovaRegola, RegolaMatching } from '@/lib/riconciliazione'
 import InfoBox from '@/components/ui/InfoBox'
 
 function fmt(n: number) {
@@ -54,8 +54,14 @@ export default function RiconciliazionePage() {
     const daAutoIgnorare: string[] = []
     const movsValidi: Movimento[] = []
     for (const m of movs) {
-      const suggerito = trovaAssetCorrispondente(m, port, reg)
-      if (suggerito && movimentoPrecedeAcquisto(m, suggerito) && m.id) {
+      // Già in anagrafica se precede l'acquisto di tutte le righe candidate (anche stesso ETF su più conti)
+      // Senza abbinamento certo (strumento chiuso o non in template, conto ambiguo) basta che il
+      // movimento preceda la data di anagrafica di tutte le righe del suo componente: nessuna
+      // riga potrebbe averne bisogno, perché il loro stato è datato dopo.
+      const candidati = trovaCandidatiCorrispondenti(m, port, reg)
+      const poolComp = candidatiPerComponente(m, port)
+      const base = candidati.length > 0 ? candidati : (poolComp.length > 0 ? poolComp : port)
+      if (base.length > 0 && base.every(a => movimentoPrecedeAcquisto(m, a)) && m.id) {
         daAutoIgnorare.push(m.id)
       } else {
         movsValidi.push(m)

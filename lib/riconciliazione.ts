@@ -33,12 +33,51 @@ export function movimentoPrecedeAcquisto(movimento: Movimento, asset: AssetPorta
   const dataMov = parseDataIt(movimento.data_operazione)
   const dataAcq = parseDataIt(asset.data_acquisto)
   if (!dataMov || !dataAcq) return false
-  return dataMov.getTime() < dataAcq.getTime()
+  // <= : il movimento del giorno del primo acquisto è proprio quell'acquisto, già in anagrafica
+  return dataMov.getTime() <= dataAcq.getTime()
+}
+
+/**
+ * Segnala un acquisto che potrebbe essere il primo acquisto già dichiarato in anagrafica
+ * (asset mai riconciliato, acquisto entro 10 giorni dalla data di anagrafica e importo
+ * entro il 3% di quantità × prezzo). Non è automatico: la scelta resta all'utente.
+ */
+export function probabilePrimoAcquisto(movimento: Movimento, asset: AssetPortafoglio): boolean {
+  if (asset.quantita_attuale != null || !(movimento.uscite > 0)) return false
+  const dataMov = parseDataIt(movimento.data_operazione)
+  const dataAcq = parseDataIt(asset.data_acquisto)
+  if (!dataMov || !dataAcq) return false
+  const giorni = (dataMov.getTime() - dataAcq.getTime()) / 86400000
+  if (giorni < 0 || giorni > 10) return false
+  const atteso = asset.quantita * asset.prezzo_acquisto
+  return atteso > 0 && Math.abs(movimento.uscite - atteso) / atteso <= 0.03
 }
 
 export interface RegolaMatching {
   pattern: string
   portafoglio_id: string
+  // Componente del movimento a cui si riferisce la regola ('' = regola storica, valida per movimenti senza componente)
+  componente?: string
+}
+
+/**
+ * Righe di portafoglio ammesse per un movimento, in base al "componente":
+ *  - movimento senza componente → tutte le righe
+ *  - altrimenti solo le righe con lo stesso componente; se nessuna riga lo
+ *    dichiara, solo le righe storiche senza componente (mai quelle di un altro
+ *    componente: è l'errore che sporcava quantità e carico).
+ */
+export function candidatiPerComponente(movimento: Movimento, portafoglio: AssetPortafoglio[]): AssetPortafoglio[] {
+  const comp = normalizza(movimento.componente)
+  if (!comp) return portafoglio
+  const stesse = portafoglio.filter(a => normalizza(a.componente ?? '') === comp)
+  return stesse.length > 0 ? stesse : portafoglio.filter(a => !normalizza(a.componente ?? ''))
+}
+
+export function trovaRegola(regole: RegolaMatching[], pattern: string, componente: string): RegolaMatching | undefined {
+  if (!pattern) return undefined
+  const comp = normalizza(componente)
+  return regole.find(r => r.pattern === pattern && normalizza(r.componente ?? '') === comp)
 }
 
 /**
@@ -56,7 +95,9 @@ export function estraiPattern(testoCompleto: string): string {
 }
 
 /**
- * Cerca il miglior asset corrispondente per un movimento.
+ * Cerca il miglior asset corrispondente per un movimento, tra le righe del suo componente.
+ * Se lo stesso strumento è su più conti dello stesso componente (match a pari punteggio)
+ * ritorna null: la scelta del conto resta manuale.
  * Priorità:
  *  1) regola già confermata in passato per lo stesso pattern di testo (match esatto)
  *  2) ticker esatto (parola intera) > nome asset contenuto nel testo > punteggio parole in comune
@@ -69,13 +110,12 @@ export function trovaAssetCorrispondente(
 ): AssetPortafoglio | null {
   const testoCompleto = `${movimento.nome_etf} ${movimento.descrizione}`
   const patternMovimento = estraiPattern(testoCompleto)
+  const pool = candidatiPerComponente(movimento, portafoglio)
 
-  if (patternMovimento) {
-    const regola = regole.find(r => r.pattern === patternMovimento)
-    if (regola) {
-      const asset = portafoglio.find(a => a.id === regola.portafoglio_id)
-      if (asset) return asset
-    }
+  const regola = trovaRegola(regole, patternMovimento, movimento.componente)
+  if (regola) {
+    const asset = pool.find(a => a.id === regola.portafoglio_id)
+    if (asset) return asset
   }
 
   const testo = normalizza(testoCompleto)
@@ -84,8 +124,9 @@ export function trovaAssetCorrispondente(
 
   let migliore: AssetPortafoglio | null = null
   let miglioreScore = 0
+  let pariMerito = false
 
-  for (const a of portafoglio) {
+  for (const a of pool) {
     const ticker = normalizza(a.ticker)
     const nome = normalizza(a.nome || a.descrizione)
     if (!ticker && !nome) continue
@@ -105,14 +146,17 @@ export function trovaAssetCorrispondente(
       if (paroleNome.length > 0) score += (comuni / paroleNome.length) * 30
     }
 
-    if (score > miglioreScore) {
+    if (score > miglioreScore + 0.0001) {
       miglioreScore = score
       migliore = a
+      pariMerito = false
+    } else if (Math.abs(score - miglioreScore) <= 0.0001 && score > 0) {
+      pariMerito = true
     }
   }
 
-  // Soglia minima per evitare falsi positivi
-  return miglioreScore >= 30 ? migliore : null
+  // Soglia minima per evitare falsi positivi; pari merito = stesso ETF su più conti
+  return miglioreScore >= 30 && !pariMerito ? migliore : null
 }
 
 // ============================================================

@@ -321,13 +321,34 @@ function UploadPageInner() {
 
           const { data: esistenti, error: errSelect } = await supabase
             .from('portafoglio')
-            .select('id, ticker')
+            .select('id, ticker, isin, componente, conto')
             .eq('user_id', user.id)
           if (errSelect) throw errSelect
-          const idPerTicker = new Map((esistenti ?? []).map(r => [r.ticker, r.id]))
+
+          // Chiave stabile: ticker + componente + conto (stessa posizione in conti diversi
+          // = righe diverse). Le righe storiche senza componente vengono "adottate" dalla
+          // prima riga del foglio con lo stesso ticker, così non si creano duplicati.
+          const chiave = (t: string, c?: string | null, k?: string | null) =>
+            `${t}||${(c ?? '').trim().toLowerCase()}||${(k ?? '').trim().toLowerCase()}`
+          const idPerChiave = new Map((esistenti ?? []).map(r => [chiave(r.ticker, r.componente, r.conto), r.id]))
+          // Se il ticker nel foglio è stato corretto, la riga si ritrova tramite ISIN (+ componente + conto)
+          const chiaveIsin = (i?: string | null, c?: string | null, k?: string | null) =>
+            `${(i ?? '').trim().toLowerCase()}||${(c ?? '').trim().toLowerCase()}||${(k ?? '').trim().toLowerCase()}`
+          const idPerIsin = new Map((esistenti ?? []).filter(r => r.isin).map(r => [chiaveIsin(r.isin, r.componente, r.conto), r.id]))
+          const legacyPerTicker = new Map<string, string[]>()
+          for (const r of esistenti ?? []) {
+            if ((r.componente ?? '').trim() === '' && (r.conto ?? '').trim() === '') {
+              legacyPerTicker.set(r.ticker, [...(legacyPerTicker.get(r.ticker) ?? []), r.id])
+            }
+          }
 
           for (const riga of rows) {
-            const idEsistente = idPerTicker.get(riga.ticker)
+            let idEsistente = idPerChiave.get(chiave(riga.ticker, riga.componente, riga.conto))
+            if (!idEsistente && riga.isin) idEsistente = idPerIsin.get(chiaveIsin(riga.isin, riga.componente, riga.conto))
+            if (!idEsistente) {
+              const legacy = legacyPerTicker.get(riga.ticker)
+              if (legacy && legacy.length > 0) idEsistente = legacy.shift()
+            }
             if (idEsistente) {
               const { error } = await supabase.from('portafoglio').update(riga).eq('id', idEsistente)
               if (error) throw error

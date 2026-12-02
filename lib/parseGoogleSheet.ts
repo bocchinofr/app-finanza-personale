@@ -232,6 +232,8 @@ export function parsePortafoglioCsv(rows: string[][]): AssetPortafoglio[] {
   const iQta     = col('QUANTITÀ') !== -1 ? col('QUANTITÀ') : col('QUANTITA')
   const iClasse  = col('CLASSE')
   const iSvinc   = col('SVINCOLATO')
+  const iComp    = col('COMPONENTE')
+  const iConto   = col('CONTO')
 
   const result: AssetPortafoglio[] = []
 
@@ -253,6 +255,8 @@ export function parsePortafoglioCsv(rows: string[][]): AssetPortafoglio[] {
       quantita: parseAmt(row[iQta] ?? ''),
       classe_rischio: parseClasseRischio(row[iClasse] ?? ''),
       svincolato: (row[iSvinc] ?? '').trim().toUpperCase() === 'S',
+      componente: iComp >= 0 ? (row[iComp] ?? '').trim() : '',
+      conto: iConto >= 0 ? (row[iConto] ?? '').trim() : '',
     })
   }
 

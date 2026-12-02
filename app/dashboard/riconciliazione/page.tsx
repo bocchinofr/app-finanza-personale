@@ -2,7 +2,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase'
 import { AssetPortafoglio, Movimento, statoAttuale } from '@/types'
-import { trovaAssetCorrispondente, estraiQuantitaPrezzo, calcolaNuovoStato, estraiPattern, movimentoPrecedeAcquisto, parseDataIt, RegolaMatching } from '@/lib/riconciliazione'
+import { trovaAssetCorrispondente, estraiQuantitaPrezzo, calcolaNuovoStato, estraiPattern, movimentoPrecedeAcquisto, probabilePrimoAcquisto, parseDataIt, candidatiPerComponente, trovaRegola, RegolaMatching } from '@/lib/riconciliazione'
+import InfoBox from '@/components/ui/InfoBox'
 
 function fmt(n: number) {
   return n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
@@ -25,6 +26,8 @@ export default function RiconciliazionePage() {
   const [regole, setRegole] = useState<RegolaMatching[]>([])
   const [righe, setRighe] = useState<RigaBozza[]>([])
   const [messaggio, setMessaggio] = useState('')
+  const [confermaReset, setConfermaReset] = useState(false)
+  const [resettando, setResettando] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -37,7 +40,7 @@ export default function RiconciliazionePage() {
         .eq('categoria', 'INVESTIMENTI')
         .eq('riconciliato', false),
       supabase.from('portafoglio').select('*').eq('user_id', user.id),
-      supabase.from('regole_riconciliazione').select('pattern, portafoglio_id').eq('user_id', user.id),
+      supabase.from('regole_riconciliazione').select('pattern, portafoglio_id, componente').eq('user_id', user.id),
     ])
 
     const port = (portRes.data as AssetPortafoglio[]) ?? []
@@ -79,8 +82,8 @@ export default function RiconciliazionePage() {
 
     for (const m of movsOrdinati) {
       const pattern = estraiPattern(`${m.nome_etf} ${m.descrizione}`)
-      const regola = pattern ? reg.find(r => r.pattern === pattern) : undefined
-      const asset = regola ? port.find(a => a.id === regola.portafoglio_id) : undefined
+      const regola = trovaRegola(reg, pattern, m.componente)
+      const asset = regola ? candidatiPerComponente(m, port).find(a => a.id === regola.portafoglio_id) : undefined
       const { quantita } = estraiQuantitaPrezzo(m.descrizione)
 
       if (asset && asset.id && quantita != null && quantita > 0) {
@@ -176,14 +179,18 @@ export default function RiconciliazionePage() {
       // così un movimento futuro con la stessa descrizione (quantità diversa)
       // viene associato automaticamente all'asset.
       const pattern = estraiPattern(`${riga.movimento.nome_etf} ${riga.movimento.descrizione}`)
+      const compMov = (riga.movimento.componente ?? '').trim().toLowerCase()
       if (pattern) {
         const { data: { user } } = await supabase.auth.getUser()
         if (user) {
           await supabase.from('regole_riconciliazione')
-            .upsert({ user_id: user.id, pattern, portafoglio_id: asset.id }, { onConflict: 'user_id,pattern' })
+            .upsert(
+              { user_id: user.id, pattern, componente: compMov, portafoglio_id: asset.id },
+              { onConflict: 'user_id,pattern,componente' },
+            )
           setRegole(prev => {
-            const altre = prev.filter(r => r.pattern !== pattern)
-            return [...altre, { pattern, portafoglio_id: asset.id! }]
+            const altre = prev.filter(r => !(r.pattern === pattern && (r.componente ?? '') === compMov))
+            return [...altre, { pattern, componente: compMov, portafoglio_id: asset.id! }]
           })
         }
       }
@@ -197,6 +204,31 @@ export default function RiconciliazionePage() {
       aggiornaRiga(idx, { errore: err instanceof Error ? err.message : 'Errore durante il salvataggio' })
     } finally {
       setSalvando(null)
+    }
+  }
+
+  // Riparte da anagrafica (template) + movimenti: azzera lo stato attuale dei titoli
+  // e rimette tutti i movimenti INVESTIMENTI da riconciliare, ora per componente.
+  async function ricalcolaDaZero() {
+    setResettando(true)
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+      const { error: e1 } = await supabase.from('portafoglio')
+        .update({ quantita_attuale: null, prezzo_carico_attuale: null, ultimo_aggiornamento_at: null })
+        .eq('user_id', user.id)
+      if (e1) throw e1
+      const { error: e2 } = await supabase.from('movimenti')
+        .update({ riconciliato: false, portafoglio_id: null })
+        .eq('user_id', user.id).eq('categoria', 'INVESTIMENTI')
+      if (e2) throw e2
+      setConfermaReset(false)
+      setMessaggio('')
+      await load()
+    } catch (err: unknown) {
+      setMessaggio(err instanceof Error ? `Errore: ${err.message}` : 'Errore durante il ricalcolo')
+    } finally {
+      setResettando(false)
     }
   }
 
@@ -215,7 +247,28 @@ export default function RiconciliazionePage() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6">
-      <h1 className="text-lg font-semibold text-gray-900 mb-1">Riconciliazione portafoglio</h1>
+      <div className="flex items-center justify-between gap-3 mb-1">
+        <h1 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+          Riconciliazione portafoglio
+          <InfoBox title="Come funziona">
+            <p>Ogni movimento viene collegato alla riga di portafoglio con lo <strong>stesso componente</strong> e lo stesso strumento.</p>
+            <p className="mt-2">Se il componente investe sullo stesso ETF in più conti, il conto va scelto a mano la prima volta.</p>
+            <p className="mt-2">&ldquo;Ricalcola da zero&rdquo; riparte da quantità e prezzo del template e rimette in coda tutti i movimenti INVESTIMENTI.</p>
+          </InfoBox>
+        </h1>
+        {!confermaReset && (
+          <button className="btn-secondary text-xs" onClick={() => setConfermaReset(true)}>Ricalcola da zero</button>
+        )}
+      </div>
+      {confermaReset && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 flex items-center justify-between gap-3 flex-wrap">
+          <span>Azzera quantità e carico attuali di tutti i titoli e rimette in coda i movimenti INVESTIMENTI. Prima verifica che il template abbia Componente e Conto compilati.</span>
+          <span className="flex gap-2">
+            <button className="btn-primary text-xs" disabled={resettando} onClick={ricalcolaDaZero}>{resettando ? 'Ricalcolo…' : 'Conferma'}</button>
+            <button className="btn-secondary text-xs" disabled={resettando} onClick={() => setConfermaReset(false)}>Annulla</button>
+          </span>
+        </div>
+      )}
       <p className="text-sm text-gray-500 mb-6">
         Movimenti con categoria &quot;INVESTIMENTI&quot; non ancora collegati a un asset del portafoglio.
         Verifica quantità e asset suggeriti, poi conferma per aggiornare quantità e prezzo di carico.
@@ -247,7 +300,7 @@ export default function RiconciliazionePage() {
                     </span>
                     <p className="text-sm text-gray-800 mt-2">{m.descrizione || '—'}</p>
                     <p className="text-xs text-gray-400 mt-1">
-                      {m.data_operazione} · {m.nome_etf || 'nome ETF non indicato'} · importo €{fmt(isAcquisto ? m.uscite : m.entrate)}
+                      {m.data_operazione} · {m.componente || 'componente n/d'} · {m.nome_etf || 'nome ETF non indicato'} · importo €{fmt(isAcquisto ? m.uscite : m.entrate)}
                     </p>
                   </div>
 
@@ -259,12 +312,36 @@ export default function RiconciliazionePage() {
                       onChange={e => aggiornaRiga(idx, { assetSelezionatoId: e.target.value, errore: undefined })}
                     >
                       <option value="">— nessuno —</option>
-                      {portafoglio.map(a => (
-                        <option key={a.id} value={a.id}>{a.nome || a.descrizione} {a.ticker ? `(${a.ticker})` : ''}</option>
-                      ))}
+                      {(() => {
+                        const cand = candidatiPerComponente(m, portafoglio)
+                        const idCand = new Set(cand.map(a => a.id))
+                        const altri = portafoglio.filter(a => !idCand.has(a.id))
+                        const etichetta = (a: AssetPortafoglio) =>
+                          `${a.nome || a.descrizione} ${a.ticker ? `(${a.ticker})` : ''}${a.conto ? ` · ${a.conto}` : ''}${a.componente ? ` · ${a.componente}` : ''}`
+                        return (
+                          <>
+                            <optgroup label={m.componente ? `Componente: ${m.componente}` : 'Tutti gli asset'}>
+                              {cand.map(a => <option key={a.id} value={a.id}>{etichetta(a)}</option>)}
+                            </optgroup>
+                            {altri.length > 0 && (
+                              <optgroup label="Altri componenti">
+                                {altri.map(a => <option key={a.id} value={a.id}>{etichetta(a)}</option>)}
+                              </optgroup>
+                            )}
+                          </>
+                        )
+                      })()}
                     </select>
+                    {(() => {
+                      const sel = portafoglio.find(a => a.id === r.assetSelezionatoId)
+                      return sel && probabilePrimoAcquisto(r.movimento, sel) ? (
+                        <p className="text-xs text-indigo-700 bg-indigo-50 rounded-md px-2 py-1 mb-2">
+                          Importo e data coincidono con il primo acquisto in anagrafica: se è lo stesso acquisto usa &ldquo;Ignora&rdquo;, altrimenti lo sommeresti due volte.
+                        </p>
+                      ) : null
+                    })()}
                     {!r.assetSuggerito && (
-                      <p className="text-xs text-amber-600 mb-2">Nessun match automatico trovato — seleziona a mano.</p>
+                      <p className="text-xs text-amber-600 mb-2">Nessun match automatico (o stesso ETF su più conti) — seleziona a mano.</p>
                     )}
 
                     <label className="block text-xs font-medium text-gray-600 mb-1">Quantità quote</label>

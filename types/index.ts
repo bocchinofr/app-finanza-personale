@@ -69,6 +69,11 @@ export interface AssetPortafoglio {
   // al calcolo del capitale disponibile per accumulo sui crolli.
   // Campo anagrafico: proviene dal foglio Google (colonna "Svincolato").
   svincolato?: boolean
+  // Chiave di riconciliazione con i movimenti: stesso valore della colonna
+  // "Componente" dei movimenti. Una riga per (ticker, componente, conto).
+  componente?: string
+  // Etichetta libera del conto titoli (un componente può investire su più conti).
+  conto?: string
 }
 
 export interface AlertSoglia {

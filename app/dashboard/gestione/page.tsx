@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { createClient } from '@/lib/supabase'
 import { Movimento, Liquidita, AssetPortafoglio, AlertSoglia, Profilo, MediaStorica, MESI, statoAttuale } from '@/types'
+import { aggregaPortafoglio, AssetAggregato } from '@/lib/portfolioAggrega'
 import AnalisiPortafoglio from '@/components/portfolio/AnalisiPortafoglio'
 import PianoAccumulo from '@/components/PianoAccumulo'
 import AlertDettaglioSezione from '@/components/AlertDettaglioSezione'
@@ -550,7 +551,10 @@ export default function DashboardPage() {
   const [cfGrafico, setCfGrafico] = useState<'andamento' | 'spese' | 'distribuzione'>('andamento')
   const [movimenti, setMovimenti] = useState<Movimento[]>([])
   const [liquidita, setLiquidita] = useState<Liquidita[]>([])
-  const [portafoglio, setPortafoglio] = useState<AssetPortafoglio[]>([])
+  // `portafoglio` è la vista aggregata per strumento (più conti/componenti = una riga);
+  // `portafoglioRighe` sono le righe originali, per i controlli che dipendono dalla singola riga.
+  const [portafoglio, setPortafoglio] = useState<AssetAggregato[]>([])
+  const [portafoglioRighe, setPortafoglioRighe] = useState<AssetPortafoglio[]>([])
   const [loading, setLoading] = useState(true)
   const { anno } = useAnno()
   type QuoteInfo = { price: number; high52: number | null; changeFromHigh: number | null; changeFromMonth: number | null }
@@ -692,8 +696,14 @@ export default function DashboardPage() {
 
     setMovimenti((movRes.data as Movimento[]) ?? [])
     setLiquidita((liqRes.data as Liquidita[]) ?? [])
-    setPortafoglio((portRes.data as AssetPortafoglio[]) ?? [])
-    setSoglie((sogRes.data as AlertSoglia[]) ?? [])
+    const righePort = (portRes.data as AssetPortafoglio[]) ?? []
+    const soglieDb = (sogRes.data as AlertSoglia[]) ?? []
+    const idPianoDb = ((pianoRes.data as { portafoglio_id: string }[]) ?? []).map(r => r.portafoglio_id)
+    // Riga principale di uno strumento multi-conto: quella che ha già soglie/piano agganciati
+    const preferiti = new Set<string>([...soglieDb.map(s => s.portafoglio_id), ...idPianoDb])
+    setPortafoglioRighe(righePort)
+    setPortafoglio(aggregaPortafoglio(righePort, preferiti))
+    setSoglie(soglieDb)
     setProfilo((profRes.data as Profilo) ?? null)
     setIdPiano(new Set(((pianoRes.data as { portafoglio_id: string }[]) ?? []).map(r => r.portafoglio_id)))
     setStoricoAnnoPrec(
@@ -1730,7 +1740,7 @@ export default function DashboardPage() {
                 const ultimoMeseConDati = MESI.filter(m => mesiConDati.has(m)).pop()
                 if (!ultimoMeseConDati) return null
                 const chiaveUltimo = anno * 12 + MESI.indexOf(ultimoMeseConDati)
-                const assetInAnticipo = portafoglio.filter(a => {
+                const assetInAnticipo = portafoglioRighe.filter(a => {
                   const d = parseDataIt(a.data_acquisto)
                   if (!d) return false
                   const chiaveAcquisto = d.getFullYear() * 12 + d.getMonth()
@@ -1851,6 +1861,14 @@ export default function DashboardPage() {
                               <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-gray-400 min-w-0">
                                 <span className="shrink-0 rounded-full bg-surface-100 text-gray-600 px-1.5 py-px text-[10px]">{a.asset}</span>
                                 {(a.ticker || a.isin) && <span className="font-mono truncate" title={[a.ticker, a.isin].filter(Boolean).join(' · ')}>{[a.ticker, a.isin].filter(Boolean).join(' · ')}</span>}
+                                {a.righe.length > 1 && (
+                                  <span
+                                    title={a.righe.map(r => `${r.componente || r.conto ? [r.componente, r.conto].filter(Boolean).join(' / ') : 'Principale'}: ${(r.quantita_attuale ?? r.quantita).toLocaleString('it-IT', { maximumFractionDigits: 4 })} quote`).join('\n')}
+                                    className="shrink-0 text-[10px] font-medium text-indigo-700 bg-indigo-50 px-1.5 py-px rounded-full"
+                                  >
+                                    {a.righe.length} conti
+                                  </span>
+                                )}
                                 {inBreach && <span title={breachAsset.map(x => `${x.tipo === 'mensile' ? 'nel mese' : 'dal massimo'} (soglia ${x.soglia_pct}%)`).join(', ')} className="shrink-0 text-[10px] font-medium text-red-700 bg-red-100 px-1.5 py-px rounded-full">soglia</span>}
                               </p>
                             </td>

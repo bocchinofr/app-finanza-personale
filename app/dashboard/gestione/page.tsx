@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { createClient } from '@/lib/supabase'
 import { Movimento, Liquidita, AssetPortafoglio, AlertSoglia, Profilo, MediaStorica, MESI, statoAttuale } from '@/types'
 import { aggregaPortafoglio, AssetAggregato } from '@/lib/portfolioAggrega'
+import AssetDettaglioModal from '@/components/AssetDettaglioModal'
 import AnalisiPortafoglio from '@/components/portfolio/AnalisiPortafoglio'
 import PianoAccumulo from '@/components/PianoAccumulo'
 import AlertDettaglioSezione from '@/components/AlertDettaglioSezione'
@@ -555,6 +556,7 @@ export default function DashboardPage() {
   // `portafoglioRighe` sono le righe originali, per i controlli che dipendono dalla singola riga.
   const [portafoglio, setPortafoglio] = useState<AssetAggregato[]>([])
   const [portafoglioRighe, setPortafoglioRighe] = useState<AssetPortafoglio[]>([])
+  const [assetDettaglio, setAssetDettaglio] = useState<AssetAggregato | null>(null)
   const [loading, setLoading] = useState(true)
   const { anno } = useAnno()
   type QuoteInfo = { price: number; high52: number | null; changeFromHigh: number | null; changeFromMonth: number | null }
@@ -1814,6 +1816,14 @@ export default function DashboardPage() {
                   </div>
                 )}
 
+                {assetDettaglio && (
+                  <AssetDettaglioModal
+                    asset={assetDettaglio}
+                    prezzoAttuale={assetDettaglio.ticker && prezziAttuali[assetDettaglio.ticker] ? prezziAttuali[assetDettaglio.ticker].price : null}
+                    onClose={() => setAssetDettaglio(null)}
+                  />
+                )}
+
                 <div className="border-t border-surface-100 mt-3 overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead>
@@ -1861,13 +1871,24 @@ export default function DashboardPage() {
                               <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-gray-400 min-w-0">
                                 <span className="shrink-0 rounded-full bg-surface-100 text-gray-600 px-1.5 py-px text-[10px]">{a.asset}</span>
                                 {(a.ticker || a.isin) && <span className="font-mono truncate" title={[a.ticker, a.isin].filter(Boolean).join(' · ')}>{[a.ticker, a.isin].filter(Boolean).join(' · ')}</span>}
-                                {a.righe.length > 1 && (
-                                  <span
-                                    title={a.righe.map(r => `${r.componente || r.conto ? [r.componente, r.conto].filter(Boolean).join(' / ') : 'Principale'}: ${(r.quantita_attuale ?? r.quantita).toLocaleString('it-IT', { maximumFractionDigits: 4 })} quote`).join('\n')}
-                                    className="shrink-0 text-[10px] font-medium text-indigo-700 bg-indigo-50 px-1.5 py-px rounded-full"
+                                {a.righe.length > 1 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setAssetDettaglio(a)}
+                                    title="Vedi il dettaglio per conto"
+                                    className="shrink-0 text-[10px] font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-1.5 py-px rounded-full transition-colors"
                                   >
-                                    {a.righe.length} conti
-                                  </span>
+                                    {a.righe.length} conti ›
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setAssetDettaglio(a)}
+                                    title="Dettaglio e ultimi movimenti"
+                                    className="shrink-0 text-[10px] text-gray-400 hover:text-brand-600 underline decoration-dotted underline-offset-2"
+                                  >
+                                    dettaglio
+                                  </button>
                                 )}
                                 {inBreach && <span title={breachAsset.map(x => `${x.tipo === 'mensile' ? 'nel mese' : 'dal massimo'} (soglia ${x.soglia_pct}%)`).join(', ')} className="shrink-0 text-[10px] font-medium text-red-700 bg-red-100 px-1.5 py-px rounded-full">soglia</span>}
                               </p>

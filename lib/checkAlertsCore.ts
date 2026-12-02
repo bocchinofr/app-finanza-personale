@@ -6,6 +6,7 @@ import type { TargetAllocazione } from '@/lib/accumuloFormula'
 import { calcolaPianoAsset, ripartisciRiserva, PIANO_CONFIG_DEFAULT, type PianoConfig, type Distribuzione } from '@/lib/pianoAccumulo'
 import { calcolaDettaglioAlert, type AssetAlertInput, type DettaglioAlert, type AvvisoImporto } from '@/lib/alertDettaglio'
 import type { ComposizioneEtf } from '@/lib/portfolioLookthrough'
+import { aggregaRighe } from '@/lib/portfolioAggrega'
 
 const PROFILO_DINAMICO_LABEL = 'Contrarian (accumula sui crolli)'
 
@@ -21,6 +22,8 @@ interface AssetRow {
   quantita: number
   quantita_attuale: number | null
   ultimo_aggiornamento_at: string | null
+  componente?: string | null
+  conto?: string | null
 }
 interface SogliaRow {
   id: string
@@ -158,9 +161,12 @@ export async function checkAlertsForUser(
   // riserva totale e pesi azionario/obbligazionario in modo coerente con la UI.
   const { data: interoPortafoglioData } = await admin
     .from('portafoglio')
-    .select('id, ticker, nome, descrizione, classe_rischio, svincolato, prezzo_acquisto, prezzo_carico_attuale, quantita, quantita_attuale, ultimo_aggiornamento_at')
+    .select('id, ticker, nome, descrizione, classe_rischio, svincolato, prezzo_acquisto, prezzo_carico_attuale, quantita, quantita_attuale, ultimo_aggiornamento_at, componente, conto')
     .eq('user_id', userId)
-  const interoPortafoglio = (interoPortafoglioData as AssetRow[]) ?? []
+  // Stesso strumento su più conti/componenti = un solo asset (quantità sommata, PMC ponderato).
+  // La riga principale è quella con soglie/piano già agganciati.
+  const preferiti = new Set<string>(portafoglioIds)
+  const interoPortafoglio: AssetRow[] = aggregaRighe((interoPortafoglioData as AssetRow[]) ?? [], preferiti)
   const tickersInteri = [...new Set(interoPortafoglio.map(a => a.ticker).filter(Boolean) as string[])]
   const tickersMancanti = tickersInteri.filter(t => !(t in quotes))
   if (tickersMancanti.length > 0) {
@@ -226,7 +232,7 @@ export async function checkAlertsForUser(
       if (s.in_breach) updates.push({ id: s.id, in_breach: false })
       continue
     }
-    const asset = assets.find(a => a.id === s.portafoglio_id)
+    const asset = interoPortafoglio.find(a => a.id === s.portafoglio_id)
     if (!asset?.ticker) continue
     const quote = quotes[asset.ticker]
     if (!quote) continue
@@ -247,7 +253,7 @@ export async function checkAlertsForUser(
 
   // Tranche del piano di accumulo: stessa logica edge-triggered, ribasso misurato dal massimo
   for (const t of tranche) {
-    const asset = assets.find(a => a.id === t.portafoglio_id)
+    const asset = interoPortafoglio.find(a => a.id === t.portafoglio_id)
     if (!asset?.ticker) continue
     const quote = quotes[asset.ticker]
     if (!quote) continue

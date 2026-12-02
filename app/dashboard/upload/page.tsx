@@ -95,6 +95,9 @@ function UploadPageInner() {
   const [modo, setModo]               = useState<'sheets' | 'xlsx'>('sheets')
   const [guida, setGuida]             = useState(false)
   const [confermaCancella, setConfermaCancella] = useState(false)
+  const [orfani, setOrfani] = useState<{ id: string; label: string; ticker: string; dettaglio: string; quote: number }[]>([])
+  const [orfaniSel, setOrfaniSel] = useState<Set<string>>(new Set())
+  const [rimuovendo, setRimuovendo] = useState(false)
   const supabase = createClient()
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -321,7 +324,7 @@ function UploadPageInner() {
 
           const { data: esistenti, error: errSelect } = await supabase
             .from('portafoglio')
-            .select('id, ticker, isin, componente, conto')
+            .select('id, ticker, isin, nome, componente, conto, quantita, quantita_attuale')
             .eq('user_id', user.id)
           if (errSelect) throw errSelect
 
@@ -342,6 +345,7 @@ function UploadPageInner() {
             }
           }
 
+          const usati = new Set<string>()
           for (const riga of rows) {
             let idEsistente = idPerChiave.get(chiave(riga.ticker, riga.componente, riga.conto))
             if (!idEsistente && riga.isin) idEsistente = idPerIsin.get(chiaveIsin(riga.isin, riga.componente, riga.conto))
@@ -350,6 +354,7 @@ function UploadPageInner() {
               if (legacy && legacy.length > 0) idEsistente = legacy.shift()
             }
             if (idEsistente) {
+              usati.add(idEsistente)
               const { error } = await supabase.from('portafoglio').update(riga).eq('id', idEsistente)
               if (error) throw error
             } else {
@@ -367,6 +372,20 @@ function UploadPageInner() {
           }
 
           portafoglioCount = portafoglio.length
+
+          // Righe presenti nel database ma non più nel foglio: si propone la rimozione
+          // (mai automatica, hanno soglie, piano e storico collegati)
+          const orfaniTrovati = (esistenti ?? [])
+            .filter(r => !usati.has(r.id))
+            .map(r => ({
+              id: r.id as string,
+              label: (r.nome || r.ticker) as string,
+              ticker: r.ticker as string,
+              dettaglio: [r.componente, r.conto].filter(Boolean).join(' / '),
+              quote: (r.quantita_attuale ?? r.quantita ?? 0) as number,
+            }))
+          setOrfani(orfaniTrovati)
+          setOrfaniSel(new Set(orfaniTrovati.map(o => o.id)))
         }
       } catch (err: unknown) {
         setStatus('error')
@@ -384,6 +403,31 @@ function UploadPageInner() {
     } catch (err: unknown) {
       setStatus('error')
       setMessage(err instanceof Error ? err.message : 'Errore durante la sincronizzazione')
+    }
+  }
+
+  // Asset tolti dal foglio: elimina riga + dati collegati (soglie, piano, composizione, regole).
+  // I movimenti restano, scollegati dall'asset; lo storico mensile del portafoglio non si tocca.
+  async function rimuoviOrfani() {
+    const ids = [...orfaniSel]
+    if (ids.length === 0) { setOrfani([]); return }
+    setRimuovendo(true)
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+      for (const tabella of ['alert_soglie', 'accumulo_tranche', 'accumulo_asset', 'etf_composizione', 'regole_riconciliazione']) {
+        const { error } = await supabase.from(tabella).delete().in('portafoglio_id', ids)
+        if (error) throw error
+      }
+      await supabase.from('movimenti').update({ portafoglio_id: null }).in('portafoglio_id', ids)
+      const { error } = await supabase.from('portafoglio').delete().in('id', ids).eq('user_id', user.id)
+      if (error) throw error
+      setMessage(`✓ Rimossi ${ids.length} asset non più presenti nel foglio`)
+      setOrfani([])
+    } catch (err: unknown) {
+      setMessage(`Errore rimozione asset: ${err instanceof Error ? err.message : 'errore sconosciuto'}`)
+    } finally {
+      setRimuovendo(false)
     }
   }
 
@@ -559,6 +603,43 @@ function UploadPageInner() {
                 status === 'error' ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-700'}`}>
               {isLoading ? <IconSync size={16} className="animate-spin shrink-0" /> : status === 'done' ? <IconCheck size={16} className="shrink-0" /> : null}
               <span>{message.replace(/^✓\s*/, '')}</span>
+            </div>
+          )}
+          {status === 'done' && orfani.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <p className="font-medium mb-1">
+                {orfani.length === 1 ? '1 asset non è più nel foglio' : `${orfani.length} asset non sono più nel foglio`}
+              </p>
+              <p className="text-xs text-amber-800 mb-2">
+                Seleziona quelli da rimuovere dall&apos;app. Con l&apos;asset vengono eliminati soglie, piano di accumulo e composizione; i movimenti restano.
+              </p>
+              <ul className="flex flex-col gap-1 mb-3">
+                {orfani.map(o => (
+                  <li key={o.id}>
+                    <label className="flex items-center gap-2 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={orfaniSel.has(o.id)}
+                        onChange={e => setOrfaniSel(prev => {
+                          const n = new Set(prev)
+                          if (e.target.checked) n.add(o.id); else n.delete(o.id)
+                          return n
+                        })}
+                      />
+                      <span className="font-medium">{o.label}</span>
+                      <span className="font-mono text-amber-700">{o.ticker}</span>
+                      {o.dettaglio && <span className="text-amber-700">· {o.dettaglio}</span>}
+                      <span className="text-amber-700">· {o.quote.toLocaleString('it-IT', { maximumFractionDigits: 4 })} quote</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex gap-2">
+                <button className="btn-primary text-xs" disabled={rimuovendo || orfaniSel.size === 0} onClick={rimuoviOrfani}>
+                  {rimuovendo ? 'Rimozione…' : `Rimuovi selezionati (${orfaniSel.size})`}
+                </button>
+                <button className="btn-secondary text-xs" disabled={rimuovendo} onClick={() => setOrfani([])}>Mantieni tutti</button>
+              </div>
             </div>
           )}
           {status === 'done' && (

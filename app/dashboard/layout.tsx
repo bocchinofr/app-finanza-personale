@@ -85,9 +85,8 @@ function SidebarFooterNote() {
 function Logo({ collapsed = false }: { collapsed?: boolean }) {
   return (
     <div className="flex items-center gap-2.5 min-w-0">
-      <span className="shrink-0 w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center font-bold text-sm">
-        N
-      </span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logo-nucleo.png" alt="" width={36} height={36} className="shrink-0 w-9 h-9 rounded-xl" />
       {!collapsed && (
         <p className="num-display font-semibold text-gray-900 leading-tight text-[15px]">{APP_NAME}</p>
       )}

@@ -239,7 +239,7 @@ export default function NewsletterPanel({ stats }: { stats: NewsletterUtente[] }
           <div className="p-4 flex flex-col gap-3">
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Oggetto</label>
-              <input value={oggetto} onChange={e => setOggetto(e.target.value)} className="input" placeholder="Novità in Foglio Vivo: …" />
+              <input value={oggetto} onChange={e => setOggetto(e.target.value)} className="input" placeholder="Novità in App Nucleo Finanza Personale: …" />
             </div>
 
             {vista === 'scrivi' ? (

@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer'
 import { createHmac, timingSafeEqual } from 'crypto'
-import { renderNewsletter, applicaSegnaposto } from '@/lib/newsletterTemplate'
+import { renderNewsletter, applicaSegnaposto, NEWSLETTER_BRAND } from '@/lib/newsletterTemplate'
 import type { StressCredito, BreachStress } from '@/lib/stressCredito'
 import { avvisoImportoTesto, type DettaglioAlert, type DettaglioAsset } from '@/lib/alertDettaglio'
 
@@ -272,7 +272,7 @@ export async function sendNewsletterEmail(
 
   const unsubUrl = `${appUrl}/api/newsletter/unsubscribe?u=${encodeURIComponent(d.userId)}&t=${tokenDisiscrizione(d.userId)}`
   await getTransporter().sendMail({
-    from: `"Foglio Vivo" <${process.env.GMAIL_USER}>`,
+    from: `"${NEWSLETTER_BRAND.nome}" <${process.env.GMAIL_USER}>`,
     to,
     subject: `${d.prefissoOggetto ?? ''}${applicaSegnaposto(d.oggetto, d.nome, appUrl)}`,
     html: renderNewsletter({ corpo: d.corpo, nome: d.nome, appUrl, unsubUrl }),

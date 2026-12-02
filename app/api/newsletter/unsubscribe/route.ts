@@ -10,7 +10,7 @@ function pagina(titolo: string, testo: string, azione?: string) {
   const html = `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${titolo}</title></head>
 <body style="margin:0;background:#efede4;font-family:-apple-system,'Segoe UI',Roboto,sans-serif;color:#2d2a26;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:16px;">
 <div style="max-width:420px;background:#fff;border-radius:14px;padding:28px;text-align:center;">
-<div style="font-family:Georgia,serif;font-size:22px;color:#4a5d43;margin-bottom:12px;">Foglio Vivo</div>
+<div style="font-family:Georgia,serif;font-size:22px;color:#4a5d43;margin-bottom:12px;">App Nucleo Finanza Personale</div>
 <h1 style="font-size:17px;margin:0 0 8px;">${titolo}</h1>
 <p style="font-size:14px;line-height:1.5;color:#55524a;margin:0 0 18px;">${testo}</p>
 ${azione ? `<form method="POST" action="${azione}"><button type="submit" style="background:#4a5d43;color:#fff;border:0;border-radius:8px;padding:11px 20px;font-size:14px;font-weight:600;cursor:pointer;">Conferma annullamento</button></form>` : ''}

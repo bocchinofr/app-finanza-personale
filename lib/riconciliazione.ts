@@ -108,6 +108,20 @@ export function trovaAssetCorrispondente(
   portafoglio: AssetPortafoglio[],
   regole: RegolaMatching[] = []
 ): AssetPortafoglio | null {
+  const c = trovaCandidatiCorrispondenti(movimento, portafoglio, regole)
+  return c.length === 1 ? c[0] : null
+}
+
+/**
+ * Come trovaAssetCorrispondente, ma restituisce tutte le righe a pari punteggio
+ * (stesso strumento su più conti): serve a capire se il movimento è comunque già
+ * incluso in anagrafica anche quando il conto esatto non è determinabile.
+ */
+export function trovaCandidatiCorrispondenti(
+  movimento: Movimento,
+  portafoglio: AssetPortafoglio[],
+  regole: RegolaMatching[] = []
+): AssetPortafoglio[] {
   const testoCompleto = `${movimento.nome_etf} ${movimento.descrizione}`
   const patternMovimento = estraiPattern(testoCompleto)
   const pool = candidatiPerComponente(movimento, portafoglio)
@@ -115,16 +129,15 @@ export function trovaAssetCorrispondente(
   const regola = trovaRegola(regole, patternMovimento, movimento.componente)
   if (regola) {
     const asset = pool.find(a => a.id === regola.portafoglio_id)
-    if (asset) return asset
+    if (asset) return [asset]
   }
 
   const testo = normalizza(testoCompleto)
-  if (!testo) return null
+  if (!testo) return []
   const parole = new Set(testo.split(' ').filter(w => w.length > 1))
 
-  let migliore: AssetPortafoglio | null = null
+  let migliori: AssetPortafoglio[] = []
   let miglioreScore = 0
-  let pariMerito = false
 
   for (const a of pool) {
     const ticker = normalizza(a.ticker)
@@ -148,15 +161,14 @@ export function trovaAssetCorrispondente(
 
     if (score > miglioreScore + 0.0001) {
       miglioreScore = score
-      migliore = a
-      pariMerito = false
+      migliori = [a]
     } else if (Math.abs(score - miglioreScore) <= 0.0001 && score > 0) {
-      pariMerito = true
+      migliori.push(a)
     }
   }
 
-  // Soglia minima per evitare falsi positivi; pari merito = stesso ETF su più conti
-  return miglioreScore >= 30 && !pariMerito ? migliore : null
+  // Soglia minima per evitare falsi positivi
+  return miglioreScore >= 30 ? migliori : []
 }
 
 // ============================================================

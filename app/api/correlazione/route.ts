@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { TICKER_VALIDO, nonAutorizzato, utenteCorrente } from '@/lib/apiAuth'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,17 +31,19 @@ async function serieRendimenti(ticker: string): Promise<Map<number, number> | nu
 
 // GET /api/correlazione?strumento=XYZ&long=AAA:12000,BBB:8000
 export async function GET(req: NextRequest) {
+  if (!(await utenteCorrente())) return nonAutorizzato()
+
   const strumento = req.nextUrl.searchParams.get('strumento')
   const longParam = req.nextUrl.searchParams.get('long')
-  if (!strumento || !longParam) {
-    return NextResponse.json({ error: 'Parametri mancanti' }, { status: 400 })
+  if (!strumento || !longParam || !TICKER_VALIDO.test(strumento)) {
+    return NextResponse.json({ error: 'Parametri mancanti o non validi' }, { status: 400 })
   }
 
   const pesi = longParam
     .split(',')
     .map(s => s.split(':'))
     .map(([t, v]) => ({ ticker: (t ?? '').trim(), peso: Number(v) }))
-    .filter(x => x.ticker && x.peso > 0)
+    .filter(x => TICKER_VALIDO.test(x.ticker) && x.peso > 0)
     .slice(0, 8)
   if (pesi.length === 0) return NextResponse.json({ error: 'Nessun long valido' }, { status: 400 })
 

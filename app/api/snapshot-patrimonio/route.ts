@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabaseAdmin'
+import { cronAutorizzato } from '@/lib/apiAuth'
 import { AssetPortafoglio, MESI, statoAttuale } from '@/types'
 
 export const dynamic = 'force-dynamic'
@@ -26,8 +27,7 @@ async function fetchPrice(ticker: string): Promise<number | null> {
 }
 
 export async function GET(req: NextRequest) {
-  const authHeader = req.headers.get('authorization')
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!cronAutorizzato(req)) {
     return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 })
   }
 

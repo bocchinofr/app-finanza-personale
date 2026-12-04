@@ -7,6 +7,7 @@ import type { AnnoProiezione } from '@/lib/fireCalculations'
 import { useAnno } from '@/lib/AnnoContext'
 import KpiCard from '@/components/ui/KpiCard'
 import InfoBox from '@/components/ui/InfoBox'
+import AvvisoPrezzi from '@/components/ui/AvvisoPrezzi'
 import StressCreditoCard from '@/components/patrimonio/StressCreditoCard'
 import RisparmioFireCard from '@/components/patrimonio/RisparmioFireCard'
 import {
@@ -40,6 +41,7 @@ export default function PatrimonioPage() {
   const [portafoglioStorico, setPortafoglioStorico] = useState<{ mese: string; plus_minus: number; valore_mercato: number }[]>([])
   const [prezziAttuali, setPrezziAttuali] = useState<Record<string, number>>({})
   const [vistaPercentuale, setVistaPercentuale] = useState(false)
+  const [erroreQuote, setErroreQuote] = useState(false)
   // KPI riassuntivi extra (caricati in secondo piano: se falliscono la pagina funziona lo stesso)
   const [flussiAnno, setFlussiAnno] = useState<{ categoria: string; entrate: number; uscite: number }[] | null>(null)
   const [fireProiezione, setFireProiezione] = useState<AnnoProiezione[] | null | undefined>(undefined)
@@ -91,14 +93,18 @@ export default function PatrimonioPage() {
       if (tickers.length > 0) {
         try {
           const res = await fetch(`/api/quote?tickers=${encodeURIComponent(tickers.join(','))}`)
+          if (!res.ok) throw new Error(`quote ${res.status}`)
           const json: Record<string, { price: number }> = await res.json()
           if (!cancelled) {
             const prices: Record<string, number> = {}
             for (const [ticker, q] of Object.entries(json)) prices[ticker] = q.price
             setPrezziAttuali(prices)
+            setErroreQuote(false)
           }
-        } catch {
-          // silenzioso: la card mostrerà il valore a prezzo di carico se manca la quotazione
+        } catch (e) {
+          // la pagina resta utilizzabile (prezzo di carico) ma l'utente viene avvisato dal banner
+          console.error('Quotazioni non disponibili:', e)
+          if (!cancelled) setErroreQuote(true)
         }
       }
     }
@@ -404,6 +410,7 @@ export default function PatrimonioPage() {
 
   return (
     <div className="max-w-[1680px] mx-auto flex flex-col gap-4 xl:h-[calc(100dvh-104px)]">
+      <AvvisoPrezzi ticker={tickerSenzaPrezzoLive} erroreRete={erroreQuote} />
       {/* Griglia unica a 3 colonne uguali (desktop):
           riga 1 = Patrimonio (2) + Plus/minus (1)
           riga 2 = Liquidità · Capitale · Fondo (1+1+1)

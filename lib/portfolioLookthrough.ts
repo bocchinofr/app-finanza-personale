@@ -195,12 +195,20 @@ export function calcolaLookthrough(
   const nrSettori = new Set<string>()
   const nrPaesi = new Set<string>()
 
+  // Più voci dello stesso ETF possono confluire nella stessa chiave (es. due classi
+  // azionarie della stessa società): le sommo per avere un solo contributo per ETF.
+  const aggiungiContributo = (contributi: ContributoEtf[], e: PosizioneEtf, euro: number) => {
+    const esistente = contributi.find(c => c.etfId === e.id)
+    if (esistente) esistente.euro += euro
+    else contributi.push({ etfId: e.id, etfNome: e.nome, euro })
+  }
+
   const aggiungi = (
     mappa: Map<string, EsposizioneVoce>, chiave: string, nome: string, e: PosizioneEtf, euro: number,
   ) => {
     const cur = mappa.get(chiave) ?? { nome, euro: 0, contributi: [] }
     cur.euro += euro
-    cur.contributi.push({ etfId: e.id, etfNome: e.nome, euro })
+    aggiungiContributo(cur.contributi, e, euro)
     mappa.set(chiave, cur)
   }
 
@@ -219,7 +227,7 @@ export function calcolaLookthrough(
       const chiave = normalizzaSocieta(h.nome)
       const cur = societa.get(chiave) ?? { chiave, nome: h.nome.replace(/\s+/g, ' ').trim(), euro: 0, contributi: [], nEtf: 0 }
       cur.euro += euro
-      cur.contributi.push({ etfId: e.id, etfNome: e.nome, euro })
+      aggiungiContributo(cur.contributi, e, euro)
       cur.nEtf = new Set(cur.contributi.map(x => x.etfId)).size
       societa.set(chiave, cur)
       euroSocietaDettagliate += euro

@@ -14,6 +14,7 @@ import {
 import KpiCard, { fmtEuro, fmtSigned } from '@/components/ui/KpiCard'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import InfoBox from '@/components/ui/InfoBox'
+import AvvisoPrezzi from '@/components/ui/AvvisoPrezzi'
 import Drawer from '@/components/ui/Drawer'
 import { Pill } from '@/components/fire/FireKpis'
 import { IconSliders } from '@/components/ui/Icons'
@@ -106,6 +107,7 @@ export default function SpeculativoPage() {
   const [cands, setCands] = useState<Candidato[]>([CAND_VUOTO('etf_inverso'), CAND_VUOTO('azione')])
   const [sel, setSel] = useState(0)
   const [override, setOverride] = useState<number | null>(null)
+  const [avvisoPrezzi, setAvvisoPrezzi] = useState<{ erroreRete: boolean; ticker: string[] }>({ erroreRete: false, ticker: [] })
 
   useEffect(() => {
     async function load() {
@@ -120,12 +122,21 @@ export default function SpeculativoPage() {
       const port = (portRes.data ?? []) as AssetPortafoglio[]
       const tickers = [...new Set(port.map(a => a.ticker).filter(Boolean))]
       let prezzi: Record<string, QuoteInfo> = {}
+      let erroreRete = false
       if (tickers.length) {
         try {
           const res = await fetch(`/api/quote?tickers=${tickers.join(',')}`)
-          if (res.ok) prezzi = await res.json()
-        } catch { /* ripiego sul prezzo di carico */ }
+          if (!res.ok) throw new Error(`quote ${res.status}`)
+          prezzi = await res.json()
+        } catch (e) {
+          console.error('Quotazioni non disponibili:', e)
+          erroreRete = true // ripiego sul prezzo di carico, con avviso
+        }
       }
+      setAvvisoPrezzi({
+        erroreRete,
+        ticker: erroreRete ? [] : tickers.filter(t => !prezzi[t]),
+      })
 
       const conti = ultimiPerChiave((liqRes.data ?? []) as Liquidita[], r => r.conto)
       const flags = (flagRes.data ?? []) as ContoFlag[]
@@ -243,6 +254,7 @@ export default function SpeculativoPage() {
 
   return (
     <div className="max-w-[1680px] mx-auto flex flex-col gap-4 xl:h-[calc(100dvh-104px)]">
+      <AvvisoPrezzi ticker={avvisoPrezzi.ticker} erroreRete={avvisoPrezzi.erroreRete} />
       {/* Zona KPI: capitale in evidenza + 3 KPI compatti */}
       <div className="grid gap-3 xl:grid-cols-[5fr_7fr] shrink-0">
         <KpiCard

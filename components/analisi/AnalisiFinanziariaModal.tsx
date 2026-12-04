@@ -9,6 +9,7 @@ import {
 import { calcolaAnalisiFinanziaria, AnalisiFinanziaria } from '@/lib/analisiCalculations'
 import { generaSezioniReport } from '@/lib/generaReportTesto'
 import { generaPromptAI } from '@/lib/generaPromptAI'
+import AvvisoPrezzi from '@/components/ui/AvvisoPrezzi'
 
 function calcolaEta(birthDate: string | null | undefined): number | null {
   if (!birthDate) return null
@@ -30,6 +31,7 @@ export default function AnalisiFinanziariaModal({ compact = false }: { compact?:
   const [loading, setLoading] = useState(false)
   const [errore, setErrore] = useState<string | null>(null)
   const [analisi, setAnalisi] = useState<AnalisiFinanziaria | null>(null)
+  const [avvisoPrezzi, setAvvisoPrezzi] = useState<{ erroreRete: boolean; ticker: string[] }>({ erroreRete: false, ticker: [] })
   const [copiato, setCopiato] = useState(false)
 
   useEffect(() => { setMounted(true) }, [])
@@ -58,15 +60,23 @@ export default function AnalisiFinanziariaModal({ compact = false }: { compact?:
     const tickers = portafoglio
       .filter(a => statoAttuale(a).quantita > 0)
       .map(a => a.ticker)
+    let erroreRete = false
     if (tickers.length > 0) {
       try {
         const res = await fetch(`/api/quote?tickers=${encodeURIComponent(tickers.join(','))}`)
+        if (!res.ok) throw new Error(`quote ${res.status}`)
         const json: Record<string, { price: number }> = await res.json()
         for (const [ticker, q] of Object.entries(json)) prezziAttuali[ticker] = q.price
-      } catch {
-        // silenzioso: si userà il prezzo di carico
+      } catch (e) {
+        // si usa il prezzo di carico, ma l'utente viene avvisato nel report
+        console.error('Quotazioni non disponibili:', e)
+        erroreRete = true
       }
     }
+    setAvvisoPrezzi({
+      erroreRete,
+      ticker: erroreRete ? [] : [...new Set(tickers.filter(t => t && prezziAttuali[t] == null))],
+    })
 
     const risultato = calcolaAnalisiFinanziaria({
       anno: annoCorrente,
@@ -162,6 +172,7 @@ export default function AnalisiFinanziariaModal({ compact = false }: { compact?:
           {loading && (
             <div className="flex items-center justify-center h-40 text-sm text-gray-400">Calcolo in corso…</div>
           )}
+          {!loading && analisi && <AvvisoPrezzi ticker={avvisoPrezzi.ticker} erroreRete={avvisoPrezzi.erroreRete} />}
           {errore && (
             <p className="text-xs text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{errore}</p>
           )}

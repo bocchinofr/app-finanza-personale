@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx'
+import type { Workbook } from 'exceljs'
 import { Movimento, MESI, CATEGORIE_ENTRATE } from '@/types'
 
 const MESI_SET = new Set(MESI as unknown as string[])
@@ -17,22 +17,40 @@ function parseDate(val: unknown): string {
     return d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })
   }
   if (val instanceof Date) {
-    return val.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    // exceljs restituisce le date come mezzanotte UTC: formatto in UTC per non spostare il giorno
+    return val.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' })
   }
   return String(val)
 }
 
-export function parseMovimentiSheet(file: ArrayBuffer, anno: number): Movimento[] {
-  const wb = XLSX.read(file, { type: 'array', cellDates: false })
-  const ws = wb.Sheets['movimenti conto']
+// Riduce il valore di una cella exceljs (formule, rich text, link, errori) a un valore semplice.
+function valoreCella(v: unknown): unknown {
+  if (v === null || v === undefined) return ''
+  if (v instanceof Date || typeof v !== 'object') return v
+  const o = v as Record<string, unknown>
+  if ('result' in o) return valoreCella(o.result)            // formula: valore calcolato
+  if (Array.isArray(o.richText)) return (o.richText as { text?: string }[]).map(t => t.text ?? '').join('')
+  if ('text' in o) return valoreCella(o.text)                  // collegamento ipertestuale
+  return ''                                                    // errori (#N/A, ...) e altro
+}
+
+export async function parseMovimentiSheet(file: ArrayBuffer, anno: number): Promise<Movimento[]> {
+  // Caricata solo quando serve: la libreria è pesante e non deve finire nel bundle iniziale
+  const ExcelJS = (await import('exceljs')).default
+  const wb: Workbook = new ExcelJS.Workbook()
+  await wb.xlsx.load(file)
+  const ws = wb.getWorksheet('movimenti conto')
   if (!ws) throw new Error('Foglio "movimenti conto" non trovato')
 
   // Legge il foglio come matrice grezza: NON assume che l'intestazione sia in riga 1
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
-    header: 1,
-    defval: '',
-    raw: true,
+  const nCol = ws.columnCount
+  const matrix: unknown[][] = []
+  ws.eachRow({ includeEmpty: true }, (row, rowNumber) => {
+    const r: unknown[] = []
+    for (let c = 1; c <= nCol; c++) r.push(valoreCella(row.getCell(c).value))
+    matrix[rowNumber - 1] = r
   })
+  for (let i = 0; i < matrix.length; i++) if (!matrix[i]) matrix[i] = []
 
   // Trova ogni riga di intestazione cercando "MESE" in colonna A, a qualunque riga si trovi
   const headerRows: number[] = []

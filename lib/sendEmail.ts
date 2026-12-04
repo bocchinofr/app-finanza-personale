@@ -4,7 +4,7 @@ import { renderNewsletter, applicaSegnaposto, NEWSLETTER_BRAND } from '@/lib/new
 import type { StressCredito, BreachStress } from '@/lib/stressCredito'
 import { avvisoImportoTesto, type DettaglioAlert, type DettaglioAsset } from '@/lib/alertDettaglio'
 
-let transporter: nodemailer.Transporter | null = null
+let transporter: ReturnType<typeof nodemailer.createTransport> | null = null
 
 function getTransporter() {
   if (!transporter) {

@@ -460,7 +460,7 @@ function UploadPageInner() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) throw new Error('Non autenticato')
       const buffer = await file.arrayBuffer()
-      const movimenti = parseMovimentiSheet(buffer, anno)
+      const movimenti = await parseMovimentiSheet(buffer, anno)
       setStatus('saving'); setMessage(`Trovati ${movimenti.length} movimenti. Salvataggio…`)
       await saveMovimenti(movimenti, user.id)
       setStatus('done'); setMessage(`✓ ${movimenti.length} movimenti importati per il ${anno}`)

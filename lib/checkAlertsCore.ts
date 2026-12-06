@@ -510,3 +510,65 @@ export async function checkAlertsForUser(
 
   return { nuoveNotifiche: nuoveNotifiche.length, emailInviata }
 }
+
+// ---------------------------------------------------------------------------
+// Promemoria verifica composizioni ETF (cron). Una notifica riepilogativa per utente, non ripetuta
+// prima di 30 giorni (admin) / 90 giorni (utenti). Admin: composizioni condivise non verificate da
+// 6 mesi (tematici) o 12 (generalisti). Utenti: composizioni personali inserite da oltre 12 mesi.
+// ---------------------------------------------------------------------------
+const MESE_MS = 30.44 * 86400000
+const mesiTrascorsi = (iso: string | null | undefined) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / MESE_MS) : 0)
+
+async function giaNotificata(admin: SupabaseClient, userId: string, giorni: number): Promise<boolean> {
+  const da = new Date(Date.now() - giorni * 86400000).toISOString()
+  const { data } = await admin.from('notifiche').select('id').eq('user_id', userId).eq('tipo', 'composizione_etf').gte('created_at', da).limit(1)
+  return (data?.length ?? 0) > 0
+}
+
+export async function checkComposizioniEtf(admin: SupabaseClient): Promise<{ notifiche: number }> {
+  let notifiche = 0
+
+  // --- Admin: composizioni condivise da verificare ---
+  const { data: condData } = await admin.from('etf_composizione_condivisa').select('isin, nome, categoria, verificato_at')
+  const scadute = ((condData as { isin: string; nome: string | null; categoria: string; verificato_at: string }[]) ?? [])
+    .filter(c => mesiTrascorsi(c.verificato_at) >= (c.categoria === 'tematico' ? 6 : 12))
+  if (scadute.length > 0) {
+    const { data: admins } = await admin.from('profili').select('user_id').eq('is_admin', true)
+    const elenco = scadute.map(c => `${c.nome || c.isin} (${mesiTrascorsi(c.verificato_at)} mesi)`).join(', ')
+    const messaggio = `Composizioni ETF condivise da verificare: ${elenco}. Controlla i pesi su justETF e ripubblica o segna come verificata dall'Analisi portafoglio.`
+    for (const a of (admins as { user_id: string }[]) ?? []) {
+      if (await giaNotificata(admin, a.user_id, 30)) continue
+      await admin.from('notifiche').insert({ user_id: a.user_id, portafoglio_id: null, tipo: 'composizione_etf', messaggio })
+      notifiche++
+    }
+  }
+
+  // --- Utenti: composizioni personali inserite da oltre 12 mesi ---
+  const { data: compData } = await admin
+    .from('etf_composizione')
+    .select('user_id, portafoglio_id, aggiornato_at, usa_condivisa, top_holdings, settori, paesi')
+    .not('portafoglio_id', 'like', 'sim:%')
+  const vecchie = ((compData as {
+    user_id: string; portafoglio_id: string; aggiornato_at: string | null; usa_condivisa: boolean | null
+    top_holdings: unknown[] | null; settori: unknown[] | null; paesi: unknown[] | null
+  }[]) ?? []).filter(c =>
+    !c.usa_condivisa && mesiTrascorsi(c.aggiornato_at) >= 12 &&
+    ((c.top_holdings?.length ?? 0) + (c.settori?.length ?? 0) + (c.paesi?.length ?? 0)) > 0)
+  if (vecchie.length > 0) {
+    const { data: asset } = await admin.from('portafoglio').select('id, nome, descrizione, ticker').in('id', vecchie.map(v => v.portafoglio_id))
+    const nomi = new Map(((asset as { id: string; nome: string | null; descrizione: string | null; ticker: string | null }[]) ?? [])
+      .map(a => [a.id, a.nome || a.descrizione || a.ticker || 'ETF']))
+    const perUtente = new Map<string, string[]>()
+    for (const v of vecchie) {
+      if (!nomi.has(v.portafoglio_id)) continue // asset non più in portafoglio
+      perUtente.set(v.user_id, [...(perUtente.get(v.user_id) ?? []), nomi.get(v.portafoglio_id) as string])
+    }
+    for (const [userId, etf] of perUtente) {
+      if (await giaNotificata(admin, userId, 90)) continue
+      const messaggio = `Composizioni ETF da verificare (inserite da oltre 12 mesi): ${etf.join(', ')}. I pesi possono essere cambiati: ricontrolla su justETF o sul sito dell'emittente, oppure usa la composizione condivisa se disponibile.`
+      await admin.from('notifiche').insert({ user_id: userId, portafoglio_id: null, tipo: 'composizione_etf', messaggio })
+      notifiche++
+    }
+  }
+  return { notifiche }
+}

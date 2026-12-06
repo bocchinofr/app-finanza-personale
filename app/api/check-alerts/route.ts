@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabaseAdmin'
-import { checkAlertsForUser } from '@/lib/checkAlertsCore'
+import { checkAlertsForUser, checkComposizioniEtf } from '@/lib/checkAlertsCore'
 import { calcolaStressCredito } from '@/lib/stressCredito'
 import { checkStressCreditoForUser, utentiStressAttivi } from '@/lib/checkStressCredito'
 
@@ -43,5 +43,9 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true, utentiControllati: userIds.length, notifiche, notificheStress })
+  // Promemoria verifica composizioni ETF (condivise per l'admin, personali per gli utenti)
+  let notificheComposizioni = 0
+  try { notificheComposizioni = (await checkComposizioniEtf(admin)).notifiche } catch (err) { console.error('Errore promemoria composizioni ETF:', err) }
+
+  return NextResponse.json({ ok: true, utentiControllati: userIds.length, notifiche, notificheStress, notificheComposizioni })
 }

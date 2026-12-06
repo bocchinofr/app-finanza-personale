@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { createClient } from '@/lib/supabase'
 import {
   AssetPortafoglio, Liquidita, ContoFlag, AccumuloAsset, AccumuloTranche,
@@ -10,6 +10,7 @@ import {
   type Distribuzione, type PianoConfig, type PianoAsset, type RigaPiano,
 } from '@/lib/pianoAccumulo'
 import InfoAccumuloModal from '@/components/InfoAccumuloModal'
+import LiquidTabs, { LiquidPanel } from '@/components/ui/LiquidTabs'
 
 type QuoteInfo = { price: number; high52: number | null; changeFromHigh: number | null; changeFromMonth: number | null }
 
@@ -58,26 +59,38 @@ const nuovaDraft = (portafoglioId: string): DraftAsset => ({
   soglie: SOGLIE_DEFAULT.map(s => ({ soglia: s, peso: 0 })),
 })
 
-/* ───────── Barra a scalini: soglie, posizione attuale ───────── */
-function BarraSoglie({ righe, ribasso }: { righe: RigaPiano[]; ribasso: number }) {
-  const maxSoglia = Math.max(...righe.map(r => r.sogliaPct), 5)
-  const scala = Math.max(maxSoglia * 1.15, ribasso * 100 * 1.05)
-  const pos = (v: number) => `${Math.min((v / scala) * 100, 100)}%`
+/* ───────── Scala delle soglie: tranche dall'alto in basso e posizione attuale ───────── */
+function ScalaSoglie({ righe, ribasso, haPrezzo }: { righe: RigaPiano[]; ribasso: number; haPrezzo: boolean }) {
+  const prima = righe.findIndex(r => !r.scattata)
+  const idxOra = prima === -1 ? righe.length : prima
+  const prossima = prima === -1 ? null : righe[prima]
+  const marker = (
+    <li className="relative -ml-[2px] my-1 flex items-center justify-between gap-2 rounded-lg bg-brand-50 ring-1 ring-brand-100 pl-4 pr-2.5 py-1.5">
+      <span aria-hidden className="absolute -left-[7px] top-1/2 -translate-y-1/2 w-3 h-3 rotate-45 bg-brand-600" />
+      <span className="text-xs font-semibold text-brand-700">Ora −{nf(ribasso * 100, 1)}% dal massimo</span>
+      {prossima && <span className="text-[11px] text-gray-500 whitespace-nowrap">−{nf(Math.max(0, prossima.sogliaPct - ribasso * 100), 1)} pt alla prossima</span>}
+    </li>
+  )
   return (
-    <div className="relative h-14 mt-1 mb-2 select-none" role="img" aria-label={`Ribasso attuale ${nf(ribasso * 100, 1)}% dal massimo`}>
-      <div className="absolute left-0 right-0 top-6 h-1.5 rounded-full bg-surface-100" />
-      <div className="absolute left-0 top-6 h-1.5 rounded-full bg-brand-600" style={{ width: pos(ribasso * 100) }} />
-      {righe.map(r => (
-        <div key={r.sogliaPct} className="absolute top-0 -translate-x-1/2 flex flex-col items-center" style={{ left: pos(r.sogliaPct) }}>
-          <span className={`text-[10px] tabular-nums ${r.scattata ? 'text-brand-700 font-semibold' : 'text-gray-400'}`}>−{nf(r.sogliaPct)}%</span>
-          <span className={`mt-1.5 w-3 h-3 rounded-full border-2 ${r.scattata ? 'bg-brand-600 border-brand-600' : 'bg-white border-surface-300'}`} />
-        </div>
+    <ol className="relative ml-2 border-l-2 border-surface-200 mt-2" aria-label="Scala delle soglie">
+      {righe.map((r, i) => (
+        <Fragment key={r.sogliaPct}>
+          {haPrezzo && i === idxOra && marker}
+          <li className="relative flex items-center justify-between gap-2 pl-4 py-1.5">
+            <span aria-hidden className={`absolute -left-[7px] top-1/2 -translate-y-1/2 w-3 h-3 rounded-full border-2 ${r.ora ? 'bg-brand-600 border-brand-600' : r.storica ? 'bg-surface-300 border-surface-300' : 'bg-white border-surface-300'}`} />
+            <span className="text-xs">
+              <span className={`font-semibold tabular-nums ${r.scattata ? 'text-brand-700' : 'text-gray-700'}`}>−{nf(r.sogliaPct)}%</span>
+              <span className="text-gray-400"> · {prz(r.prezzoRif)}</span>
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="text-xs font-semibold tabular-nums text-gray-800">{eur(r.importo)}</span>
+              <StatoChip r={r} breve />
+            </span>
+          </li>
+        </Fragment>
       ))}
-      <div className="absolute bottom-0 -translate-x-1/2 flex flex-col items-center" style={{ left: pos(ribasso * 100) }}>
-        <span className="text-[9px] leading-none text-brand-700">▲</span>
-        <span className="text-[10px] font-semibold text-brand-700 whitespace-nowrap">Ora −{nf(ribasso * 100, 1)}%</span>
-      </div>
-    </div>
+      {haPrezzo && idxOra === righe.length && marker}
+    </ol>
   )
 }
 
@@ -216,52 +229,6 @@ function Blocco({ lettera, titolo, sub, children }: { lettera: string; titolo: s
   )
 }
 
-/* ───────── Struttura a 4 passi ───────── */
-const PASSI = [
-  { n: 1, vai: 'riserva', icona: '💰', titolo: 'Riserva', testo: 'Liquidità e asset svincolati: il tuo salvadanaio.', box: 'bg-brand-50 ring-brand-100', num: 'bg-brand-600' },
-  { n: 2, vai: 'asset', icona: '🫙', titolo: 'Quota', testo: 'Il salvadanaio si divide in un barattolo per ogni asset del piano.', box: 'bg-accent2-50 ring-accent2-100', num: 'bg-accent2-700' },
-  { n: 3, vai: 'asset', icona: '🎚️', titolo: 'Tranche', testo: 'Ogni barattolo ha un coperchio per soglia (−5%, −10%…): si apre solo quando il prezzo ci arriva.', box: 'bg-amber-50 ring-amber-100', num: 'bg-amber-600' },
-  { n: 4, vai: 'regole', icona: '🎯', titolo: 'Importo', testo: 'Sotto PMC compri di più; sopra, il limite PMC (se attivo) ti frena. Mai oltre la quota dell\u2019asset.', box: 'bg-surface-50 ring-surface-200', num: 'bg-gray-800' },
-]
-
-function PassiCard({ onVai }: { onVai: (k: string) => void }) {
-  return (
-    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-      {PASSI.map((p, i) => (
-        <button key={p.n} onClick={() => onVai(p.vai)} className={`relative text-left rounded-xl p-4 ring-1 hover:shadow-md transition-shadow ${p.box}`}>
-          <div className="flex items-center gap-2.5">
-            <span className={`w-8 h-8 rounded-full text-white text-sm font-bold flex items-center justify-center ${p.num}`}>{p.n}</span>
-            <span className="text-xl" aria-hidden>{p.icona}</span>
-          </div>
-          <p className="mt-2.5 text-base font-semibold text-gray-900">{p.titolo}</p>
-          <p className="mt-1 text-[13px] leading-snug text-gray-600">{p.testo}</p>
-          {i < PASSI.length - 1 && (
-            <span aria-hidden className="hidden lg:flex absolute -right-3.5 top-1/2 -translate-y-1/2 z-10 w-6 h-6 rounded-full bg-white ring-1 ring-surface-200 text-gray-400 text-sm items-center justify-center">›</span>
-          )}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function StepBox({ id, numero, colore, titolo, riassunto, aperto, onToggle, children }: {
-  id: string; numero: string; colore: string; titolo: string; riassunto: string; aperto: boolean; onToggle: () => void; children: React.ReactNode
-}) {
-  return (
-    <section id={id} className="card !p-0 overflow-hidden scroll-mt-24">
-      <button onClick={onToggle} aria-expanded={aperto} className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-surface-50/60">
-        <span className={`shrink-0 min-w-8 h-8 px-2 rounded-full text-white text-sm font-bold flex items-center justify-center ${colore}`}>{numero}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-gray-900">{titolo}</span>
-          <span className="block text-xs text-gray-500 truncate">{riassunto}</span>
-        </span>
-        <span aria-hidden className={`text-gray-400 transition-transform ${aperto ? 'rotate-180' : ''}`}>▾</span>
-      </button>
-      {aperto && <div className="px-4 pb-4 pt-3 border-t border-surface-100">{children}</div>}
-    </section>
-  )
-}
-
 export default function PianoAccumulo({
   portafoglio, liquidita, prezziAttuali, behaviorLabel,
   pmcMaxAumento, bonusSottoPmc, moltMax, onSaved, onSimula, onAggiornaPrezzi, loadingPrezzi,
@@ -272,8 +239,8 @@ export default function PianoAccumulo({
   const [loading, setLoading] = useState(true)
   const [contoFlags, setContoFlags] = useState<ContoFlag[]>([])
   const [savingConto, setSavingConto] = useState<string | null>(null)
-  const [aperti, setAperti] = useState<Record<string, boolean>>({ riserva: true, asset: true, regole: false })
-  const [assetAperti, setAssetAperti] = useState<string[]>([])
+  const [passo, setPasso] = useState<string>('asset')
+  const [assetSel, setAssetSel] = useState<string | null>(null)
   const [oraAgg, setOraAgg] = useState<Date | null>(null)
 
   // Regole globali (profilo)
@@ -351,10 +318,6 @@ export default function PianoAccumulo({
     setSavingConto(null)
   }
 
-  function vai(k: string) {
-    setAperti(p => ({ ...p, [k]: true }))
-    setTimeout(() => document.getElementById(`pa-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
-  }
   async function aggiornaPrezzi() {
     await onAggiornaPrezzi?.()
     setOraAgg(new Date())
@@ -509,145 +472,21 @@ export default function PianoAccumulo({
   const limN = !limAttivo || limPmc.trim() === '' ? null : Math.max(0, parseFloat(limPmc.replace(',', '.')) || 0)
   const moltEsempio = Math.min(mMaxN, 1 + bonusN / 100)
 
-  return (
-    <div className="space-y-4">
-      {/* ───── Intestazione + come funziona ───── */}
-      <div className="card">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <p className="text-base font-semibold text-gray-900">Piano di accumulo</p>
-              <InfoAccumuloModal />
-            </div>
-            <p className="text-sm text-gray-500 mt-0.5">Decidi tu quanto investire a ogni ribasso. Gli importi sono gli stessi che trovi in alert e mail.</p>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <span className="text-xs text-gray-400">{statoPrezzi}</span>
-            <button onClick={aggiornaPrezzi} disabled={loadingPrezzi} className="btn-secondary text-xs px-3 py-1.5">
-              {loadingPrezzi ? '⟳ Aggiorno…' : '↻ Aggiorna prezzi'}
-            </button>
-          </div>
-        </div>
+  const selId = drafts.some(d => d.portafoglioId === assetSel) ? assetSel : (drafts[0]?.portafoglioId ?? null)
+  const selCalc = calcoli.find(c => c.d.portafoglioId === selId) ?? null
+  const nSoglie = calcoli.reduce((n, c) => n + c.piano.righe.length, 0)
+  const nScattate = calcoli.reduce((n, c) => n + c.piano.righe.filter(r => r.scattata).length, 0)
+  const residua = Math.max(0, riservaTotale - impegnatoOra)
 
-        <p className="mt-5 mb-2.5 text-xs font-semibold uppercase tracking-wide text-gray-400">Come funziona, in 4 passi</p>
-        <PassiCard onVai={vai} />
-
-        <details className="mt-3">
-          <summary className="cursor-pointer text-xs font-medium text-brand-700 select-none">Approfondimenti: soglie in Anagrafica e riarmo</summary>
-          <div className="mt-2 space-y-2 text-xs text-gray-600 leading-relaxed">
-            <p><strong className="text-gray-800">E le soglie in Anagrafica?</strong> Per gli asset del piano gli importi dipendono solo dal ribasso <em>dal massimo</em>: le tranche sostituiscono la soglia &ldquo;Max %&rdquo;. La soglia <em>mensile</em> resta un semplice avviso, non genera importi.</p>
-            <p><strong className="text-gray-800">Riarmo.</strong> Una tranche suona di nuovo solo dopo che il prezzo è risalito sopra la soglia e poi riscende. L&apos;alert indica l&apos;attivazione (#2, #3…), se c&apos;è stato un nuovo massimo e la data dei dati: l&apos;app non sa se hai già comprato, quindi controlla prima di investire.</p>
-          </div>
-        </details>
-      </div>
-
-      {!profiloDinamico && (
-        <div className="rounded-lg bg-amber-50 ring-1 ring-amber-100 p-3 text-xs text-amber-700">
-          Il profilo non è su &quot;accumula sui crolli&quot;: puoi configurare e simulare il piano, ma alert e mail non indicheranno importi.
-        </div>
-      )}
-
-      {/* ───── Passo 1: Riserva ───── */}
-      <StepBox id="pa-riserva" numero="1" colore="bg-brand-600" titolo="Riserva"
-        riassunto={`${eur(riservaTotale)} disponibili · ${eur(riservaLiquidita)} liquidità + ${eur(riservaAsset)} asset`}
-        aperto={aperti.riserva} onToggle={() => setAperti(p => ({ ...p, riserva: !p.riserva }))}>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {[
-            { l: 'Riserva disponibile', v: eur(riservaTotale), s: `${eur(riservaLiquidita)} liquidità · ${eur(riservaAsset)} asset${datiAlTxt ? ` · dati al ${datiAlTxt}` : ''}` },
-            { l: 'Asset nel piano', v: String(drafts.length), s: drafts.length > 0 ? `quota media ${eur(riservaTotale / drafts.length)}` : 'aggiungine uno nel passo 2-3' },
-            { l: 'Da investire ora', v: eur(impegnatoOra), s: 'somma delle tranche scattate', evidenza: true },
-            { l: 'Riserva residua', v: eur(Math.max(0, riservaTotale - impegnatoOra)), s: 'dopo le tranche di adesso' },
-          ].map(k => (
-            <div key={k.l} className={`rounded-xl p-3 ring-1 ${k.evidenza ? 'bg-brand-50 ring-brand-100' : 'bg-surface-50 ring-surface-200'}`}>
-              <p className="text-xs text-gray-500">{k.l}</p>
-              <p className={`num-display tabular-nums font-bold leading-tight mt-0.5 ${k.evidenza ? 'text-2xl text-brand-700' : 'text-xl text-gray-900'}`}>{k.v}</p>
-              <p className="text-[11px] text-gray-400 mt-0.5 leading-snug">{k.s}</p>
-            </div>
-          ))}
-        </div>
-        {conti.length > 0 && (
-          <div className="mt-4">
-            <p className="text-xs font-medium text-gray-600 mb-1.5">Conti liquidità <span className="font-normal text-gray-400">· tocca per includerli o escluderli dalla riserva</span></p>
-            <div className="flex flex-wrap gap-2">
-              {conti.map(conto => (
-                <button key={conto} onClick={() => toggleContoSvincolato(conto)} disabled={savingConto === conto}
-                  className={`px-3 py-1.5 rounded-full text-xs font-medium ${isContoSvincolato(conto) ? 'bg-brand-100 text-brand-700 ring-1 ring-brand-200' : 'bg-gray-100 text-gray-500'}`}>
-                  {isContoSvincolato(conto) ? '✓ ' : ''}{conto} · {isContoSvincolato(conto) ? 'Svincolata' : 'Vincolata'}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </StepBox>
-
-      {/* ───── Passi 2-3: Asset, quote e tranche ───── */}
-      <StepBox id="pa-asset" numero="2·3" colore="bg-accent2-700" titolo="Asset, quote e tranche"
-        riassunto={drafts.length > 0 ? `${drafts.length} asset nel piano · ${eur(impegnatoOra)} da investire ora` : 'Nessun asset nel piano: aggiungine uno'}
-        aperto={aperti.asset} onToggle={() => setAperti(p => ({ ...p, asset: !p.asset }))}>
-        <div className="space-y-2.5">
-          {calcoli.length === 0 && (
-            <div className="rounded-xl bg-surface-50 ring-1 ring-surface-200 text-center py-8">
-              <p className="text-sm font-medium text-gray-700">Nessun asset nel piano</p>
-              <p className="text-xs text-gray-400 mt-1">Aggiungi gli asset su cui vuoi accumulare durante i crolli.</p>
-            </div>
-          )}
-
-          {calcoli.map(c => {
-            const id = c.d.portafoglioId
-            const nome = c.asset.nome || c.asset.descrizione || c.asset.ticker
-            const pnl = c.st.prezzoCarico > 0 ? (c.prezzo / c.st.prezzoCarico - 1) * 100 : 0
-            const quota = quote.get(id) ?? 0
-            const quotaPctEff = riservaTotale > 0 ? (quota / riservaTotale) * 100 : 0
-            const open = assetAperti.includes(id)
-            const ora = c.piano.importoOra > 0
-            const accesa = [...c.piano.righe].reverse().find(r => r.scattata)
-            const prossima = c.piano.righe.find(r => !r.scattata)
-            const pesiTxt = c.d.distribuzione === 'uguale' ? 'uguali' : c.d.distribuzione === 'crescente' ? 'crescenti' : 'manuali'
-            return (
-              <div key={id} className={`rounded-xl ring-1 overflow-hidden ${ora ? 'ring-brand-200 bg-brand-50/40' : 'ring-surface-200 bg-white'}`}>
-                {/* ── riepilogo (scheda chiusa) ── */}
-                <button onClick={() => setAssetAperti(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]))} aria-expanded={open}
-                  className="w-full text-left px-3 sm:px-4 py-3 flex items-center gap-3 hover:bg-black/[0.02]">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline gap-2">
-                      <p className="text-sm font-semibold text-gray-900 truncate">{nome}</p>
-                      <span className="text-xs text-gray-400 shrink-0">{c.asset.ticker}</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                      {accesa ? (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-brand-600 text-white">🔥 Soglia accesa −{nf(accesa.sogliaPct)}%</span>
-                      ) : (
-                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-surface-100 text-gray-500">
-                          Nessuna soglia accesa{prossima ? ` · prossima −${nf(prossima.sogliaPct)}%` : ''}
-                        </span>
-                      )}
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-surface-100 text-gray-600">Quota {eur(quota)} ({nf(quotaPctEff, 0)}%)</span>
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-surface-100 text-gray-600">Pesi {pesiTxt}</span>
-                    </div>
-                    <p className="text-xs text-gray-400 mt-1.5">
-                      Soglie:{' '}
-                      {c.piano.righe.map((r, i) => (
-                        <span key={r.sogliaPct} className={r.scattata ? 'font-semibold text-brand-700' : ''}>{i > 0 && ' · '}−{nf(r.sogliaPct)}%</span>
-                      ))}
-                      {c.haPrezzo && <> · prezzo −{nf(c.ribasso * 100, 1)}% dal massimo</>}
-                    </p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    {ora ? (
-                      <>
-                        <p className="text-[11px] text-gray-400 leading-none">da investire ora</p>
-                        <p className="text-lg font-bold text-brand-700 tabular-nums num-display">{eur(c.piano.importoOra)}</p>
-                      </>
-                    ) : (
-                      <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-accent2-50 text-accent2-700 ring-1 ring-accent2-100">In attesa</span>
-                    )}
-                  </div>
-                  <span aria-hidden className={`text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
-                </button>
-
-                {open && (
-                  <div className="border-t border-surface-200 bg-white p-3 sm:p-4">
-                    <div className="grid lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] gap-5">
+  function renderDettaglio(c: (typeof calcoli)[number]) {
+    const id = c.d.portafoglioId
+    const nome = c.asset.nome || c.asset.descrizione || c.asset.ticker
+    const pnl = c.st.prezzoCarico > 0 ? (c.prezzo / c.st.prezzoCarico - 1) * 100 : 0
+    const quota = quote.get(id) ?? 0
+    return (
+                  <div className="rounded-xl bg-white ring-1 ring-surface-200 p-3 sm:p-4">
+<div className="flex items-baseline gap-2 mb-3"><p className="text-base font-semibold text-gray-900">{nome}</p><span className="text-xs text-gray-400">{c.asset.ticker}</span></div>
+                    <div className="grid xl:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] gap-5">
                       {/* ── sinistra: inserimento guidato ── */}
                       <div className="space-y-3">
                         <Blocco lettera="A" titolo="Soglie di ribasso dal massimo" sub="A quali ribassi vuoi comprare? Ogni soglia è un acquisto.">
@@ -728,7 +567,7 @@ export default function PianoAccumulo({
                             <div className="grid sm:grid-cols-2 gap-4">
                               <div>
                                 <p className="text-xs text-gray-500">Dove sei rispetto alle soglie</p>
-                                <BarraSoglie righe={c.piano.righe} ribasso={c.ribasso} />
+                                <ScalaSoglie righe={c.piano.righe} ribasso={c.ribasso} haPrezzo={c.haPrezzo} />
                               </div>
                               <div>
                                 <p className="text-xs text-gray-500 mb-1.5">Come si usa la quota</p>
@@ -767,29 +606,179 @@ export default function PianoAccumulo({
                       )}
                     </div>
                   </div>
-                )}
-              </div>
-            )
-          })}
+    )
+  }
 
-          {/* aggiungi asset */}
-          <div className="rounded-xl border border-dashed border-surface-300 p-3 flex flex-wrap items-center gap-2">
-            <select value={aggiungi} onChange={e => setAggiungi(e.target.value)} className="input !w-auto min-w-[12rem] !py-1.5 text-xs">
-              <option value="">Aggiungi un asset al piano…</option>
-              {candidati.map(a => <option key={a.id} value={a.id}>{a.nome || a.descrizione || a.ticker} ({a.ticker})</option>)}
-            </select>
-            <button disabled={!aggiungi} onClick={() => { setDrafts(p => [...p, nuovaDraft(aggiungi)]); setAssetAperti(p => [...p, aggiungi]); setAggiungi('') }} className="btn-secondary !py-1.5 !px-3 text-xs disabled:opacity-40">
-              + Aggiungi
+  return (
+    <div className="space-y-4">
+      {/* ───── Intestazione ───── */}
+      <div className="card">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <p className="text-base font-semibold text-gray-900">Piano di accumulo</p>
+              <InfoAccumuloModal />
+            </div>
+            <p className="text-sm text-gray-500 mt-0.5">Decidi tu quanto investire a ogni ribasso. Gli importi sono gli stessi che trovi in alert e mail.</p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs text-gray-400">{statoPrezzi}</span>
+            <button onClick={aggiornaPrezzi} disabled={loadingPrezzi} className="btn-secondary text-xs px-3 py-1.5">
+              {loadingPrezzi ? '⟳ Aggiorno…' : '↻ Aggiorna prezzi'}
             </button>
-            <span className="text-xs text-gray-400">Parte con soglie −5/−10/−15/−20% e pesi crescenti: modificali come preferisci.</span>
           </div>
         </div>
-      </StepBox>
+        <details className="mt-3">
+          <summary className="cursor-pointer text-xs font-medium text-brand-700 select-none">Approfondimenti: soglie in Anagrafica e riarmo</summary>
+          <div className="mt-2 space-y-2 text-xs text-gray-600 leading-relaxed">
+            <p><strong className="text-gray-800">E le soglie in Anagrafica?</strong> Per gli asset del piano gli importi dipendono solo dal ribasso <em>dal massimo</em>: le tranche sostituiscono la soglia &ldquo;Max %&rdquo;. La soglia <em>mensile</em> resta un semplice avviso, non genera importi.</p>
+            <p><strong className="text-gray-800">Riarmo.</strong> Una tranche suona di nuovo solo dopo che il prezzo è risalito sopra la soglia e poi riscende. L&apos;alert indica l&apos;attivazione (#2, #3…), se c&apos;è stato un nuovo massimo e la data dei dati: l&apos;app non sa se hai già comprato, quindi controlla prima di investire.</p>
+          </div>
+        </details>
+      </div>
 
-      {/* ───── Passo 4: Importi e regole ───── */}
-      <StepBox id="pa-regole" numero="4" colore="bg-gray-800" titolo="Importi e regole"
-        riassunto={calcoli.length > 0 ? `${eur(impegnatoOra)} da investire ora · regole avanzate già impostate` : 'Importi consigliati e impostazioni avanzate'}
-        aperto={aperti.regole} onToggle={() => setAperti(p => ({ ...p, regole: !p.regole }))}>
+      {!profiloDinamico && (
+        <div className="rounded-lg bg-amber-50 ring-1 ring-amber-100 p-3 text-xs text-amber-700">
+          Il profilo non è su &quot;accumula sui crolli&quot;: puoi configurare e simulare il piano, ma alert e mail non indicheranno importi.
+        </div>
+      )}
+
+      {/* ───── Fascia sempre visibile: riserva, importi e salvataggio ───── */}
+      <div className="sticky top-14 z-20">
+        <div className="rounded-2xl bg-white/95 backdrop-blur ring-1 ring-surface-200 shadow-sm px-3.5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <div className="grid grid-cols-3 gap-x-5 sm:gap-x-8">
+              <div><p className="text-[11px] text-gray-400 leading-none">Riserva disponibile</p><p className="num-display tabular-nums text-base sm:text-lg font-bold text-gray-900 mt-1">{eur(riservaTotale)}</p></div>
+              <div><p className="text-[11px] text-gray-400 leading-none">Da investire ora</p><p className="num-display tabular-nums text-base sm:text-lg font-bold text-brand-700 mt-1">{eur(impegnatoOra)}</p></div>
+              <div><p className="text-[11px] text-gray-400 leading-none">Residua</p><p className="num-display tabular-nums text-base sm:text-lg font-bold text-gray-900 mt-1">{eur(residua)}</p></div>
+            </div>
+            {dirty ? (
+              <div className="flex items-center gap-2">
+                <button onClick={() => caricaPiano()} className="btn-secondary !py-1.5 !px-3 text-xs">Annulla</button>
+                <button onClick={salvaPiano} disabled={saving || errori.length > 0} className="btn-primary !py-1.5 !px-3 text-xs">{saving ? 'Salvo…' : 'Salva piano'}</button>
+              </div>
+            ) : (
+              <span className="text-xs text-gray-400">{msg ?? 'Piano salvato'}</span>
+            )}
+          </div>
+          {riservaTotale > 0 && calcoli.length > 0 && (
+            <div className="mt-2.5 flex h-2 rounded-full overflow-hidden bg-surface-100" role="img" aria-label="Riserva impegnata per asset">
+              {calcoli.map((c, i) => (
+                <div key={c.d.portafoglioId} className="h-full transition-all duration-500" title={`${c.asset.ticker}: ${eur(c.piano.importoOra)}`}
+                  style={{ width: `${Math.min(100, (c.piano.importoOra / riservaTotale) * 100)}%`, background: ['#1f4e79', '#2f855a', '#7c5cbf', '#b7791f', '#c05621', '#2c7a7b'][i % 6] }} />
+              ))}
+            </div>
+          )}
+          {(dirty && errori.length > 0) && <p className="mt-2 text-xs text-red-600">{errori[0]}</p>}
+          {(dirty && errori.length === 0) && <p className="mt-2 text-xs text-gray-500">Modifiche non salvate: alert e mail usano ancora il piano salvato.</p>}
+        </div>
+      </div>
+
+      {/* ───── Percorso: una sezione alla volta ───── */}
+      <LiquidTabs
+        value={passo}
+        onChange={setPasso}
+        items={[
+          { key: 'riserva', step: '1', label: 'Riserva', sub: `${eur(riservaTotale)} disponibili` },
+          { key: 'asset', step: '2', label: 'Asset e tranche', sub: drafts.length > 0 ? `${drafts.length} asset · ${nScattate}/${nSoglie} soglie scattate` : 'Nessun asset nel piano' },
+          { key: 'regole', step: '3', label: 'Importi e regole', sub: `Bonus +${bonus || 0}% · Tetto ×${mMax || 1}` },
+        ]}
+      />
+
+      <LiquidPanel k={passo}>
+        {passo === 'riserva' && (
+          <div className="card">
+            <p className="text-xs text-gray-500 mb-3">La riserva è il tuo salvadanaio: liquidità e asset svincolati che usi per accumulare sui ribassi.</p>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            { l: 'Riserva disponibile', v: eur(riservaTotale), s: `${eur(riservaLiquidita)} liquidità · ${eur(riservaAsset)} asset${datiAlTxt ? ` · dati al ${datiAlTxt}` : ''}` },
+            { l: 'Asset nel piano', v: String(drafts.length), s: drafts.length > 0 ? `quota media ${eur(riservaTotale / drafts.length)}` : 'aggiungine uno nel passo 2-3' },
+            { l: 'Da investire ora', v: eur(impegnatoOra), s: 'somma delle tranche scattate', evidenza: true },
+            { l: 'Riserva residua', v: eur(Math.max(0, riservaTotale - impegnatoOra)), s: 'dopo le tranche di adesso' },
+          ].map(k => (
+            <div key={k.l} className={`rounded-xl p-3 ring-1 ${k.evidenza ? 'bg-brand-50 ring-brand-100' : 'bg-surface-50 ring-surface-200'}`}>
+              <p className="text-xs text-gray-500">{k.l}</p>
+              <p className={`num-display tabular-nums font-bold leading-tight mt-0.5 ${k.evidenza ? 'text-2xl text-brand-700' : 'text-xl text-gray-900'}`}>{k.v}</p>
+              <p className="text-[11px] text-gray-400 mt-0.5 leading-snug">{k.s}</p>
+            </div>
+          ))}
+        </div>
+        {conti.length > 0 && (
+          <div className="mt-4">
+            <p className="text-xs font-medium text-gray-600 mb-1.5">Conti liquidità <span className="font-normal text-gray-400">· tocca per includerli o escluderli dalla riserva</span></p>
+            <div className="flex flex-wrap gap-2">
+              {conti.map(conto => (
+                <button key={conto} onClick={() => toggleContoSvincolato(conto)} disabled={savingConto === conto}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium ${isContoSvincolato(conto) ? 'bg-brand-100 text-brand-700 ring-1 ring-brand-200' : 'bg-gray-100 text-gray-500'}`}>
+                  {isContoSvincolato(conto) ? '✓ ' : ''}{conto} · {isContoSvincolato(conto) ? 'Svincolata' : 'Vincolata'}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+          </div>
+        )}
+
+        {passo === 'asset' && (
+          <div className="grid lg:grid-cols-[17rem_minmax(0,1fr)] gap-4 items-start">
+            <div className="space-y-2">
+              <p className="text-xs text-gray-500">Scegli un asset: a destra imposti soglie, quota e pesi.</p>
+              {calcoli.length === 0 && (
+                <div className="rounded-xl bg-white ring-1 ring-surface-200 text-center py-8">
+                  <p className="text-sm font-medium text-gray-700">Nessun asset nel piano</p>
+                  <p className="text-xs text-gray-400 mt-1">Aggiungi gli asset su cui vuoi accumulare durante i crolli.</p>
+                </div>
+              )}
+              {calcoli.map(c => {
+                const id = c.d.portafoglioId
+                const sel = id === selId
+                const ora = c.piano.importoOra > 0
+                const quota = quote.get(id) ?? 0
+                const quotaPctEff = riservaTotale > 0 ? (quota / riservaTotale) * 100 : 0
+                return (
+                  <button key={id} onClick={() => setAssetSel(id)} aria-pressed={sel}
+                    className={`w-full text-left rounded-xl p-3 transition-all ${sel ? 'ring-2 ring-accent2-600 bg-accent2-50/60' : ora ? 'ring-1 ring-brand-200 bg-brand-50/40 hover:bg-brand-50' : 'ring-1 ring-surface-200 bg-white hover:bg-surface-50'}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-gray-900 leading-tight">{c.asset.ticker}</p>
+                        <p className="text-[11px] text-gray-400 truncate">{c.asset.nome || c.asset.descrizione}</p>
+                      </div>
+                      {ora
+                        ? <span className="text-sm font-bold text-brand-700 tabular-nums num-display">{eur(c.piano.importoOra)}</span>
+                        : <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-accent2-50 text-accent2-700 ring-1 ring-accent2-100">In attesa</span>}
+                    </div>
+                    <div className="mt-2 flex items-center gap-1" aria-hidden>
+                      {c.piano.righe.map(r => (
+                        <span key={r.sogliaPct} title={`−${nf(r.sogliaPct)}%`} className={`h-1.5 flex-1 rounded-full ${r.ora ? 'bg-brand-600' : r.storica ? 'bg-surface-300' : 'bg-accent2-100'}`} />
+                      ))}
+                    </div>
+                    <p className="mt-1.5 text-[11px] text-gray-500">Quota {eur(quota)} ({nf(quotaPctEff, 0)}%){c.haPrezzo ? ` · −${nf(c.ribasso * 100, 1)}% dal max` : ''}</p>
+                  </button>
+                )
+              })}
+
+              <div className="rounded-xl border border-dashed border-surface-300 p-3 space-y-2">
+                <select value={aggiungi} onChange={e => setAggiungi(e.target.value)} className="input !py-1.5 text-xs w-full">
+                  <option value="">Aggiungi un asset al piano…</option>
+                  {candidati.map(a => <option key={a.id} value={a.id}>{a.nome || a.descrizione || a.ticker} ({a.ticker})</option>)}
+                </select>
+                <button disabled={!aggiungi} onClick={() => { setDrafts(p => [...p, nuovaDraft(aggiungi)]); setAssetSel(aggiungi); setAggiungi('') }} className="btn-secondary !py-1.5 !px-3 text-xs w-full disabled:opacity-40">
+                  + Aggiungi
+                </button>
+                <p className="text-[11px] text-gray-400 leading-snug">Parte con soglie −5/−10/−15/−20% e pesi crescenti: modificali come preferisci.</p>
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              {selCalc ? renderDettaglio(selCalc) : (
+                <div className="rounded-xl bg-white ring-1 ring-surface-200 text-center py-16 text-sm text-gray-400">Aggiungi un asset per configurare le sue tranche.</div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {passo === 'regole' && (
+          <div className="card">
         {calcoli.length > 0 ? (
           <div>
             <p className="text-xs font-medium text-gray-600 mb-2">Importi consigliati adesso</p>
@@ -808,7 +797,7 @@ export default function PianoAccumulo({
           <p className="text-xs text-gray-500">Aggiungi un asset al piano per vedere gli importi consigliati.</p>
         )}
 
-        <details className="mt-4 rounded-xl ring-1 ring-surface-200 bg-white">
+        <details open className="mt-4 rounded-xl ring-1 ring-surface-200 bg-white">
           <summary className="cursor-pointer select-none px-4 py-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <span className="text-sm font-semibold text-gray-800">⚙️ Impostazioni avanzate</span>
             <span className="text-xs text-gray-500">
@@ -882,24 +871,9 @@ export default function PianoAccumulo({
             </div>
           </div>
         </details>
-      </StepBox>
-
-      {/* ───── Barra di salvataggio ───── */}
-      {(dirty || msg) && (
-        <div className="sticky bottom-3 z-20">
-          <div className="rounded-xl bg-white shadow-lg ring-1 ring-surface-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-            <p className={`text-xs ${errori.length > 0 ? 'text-red-600' : 'text-gray-600'}`}>
-              {errori.length > 0 ? errori[0] : msg ?? 'Modifiche non salvate: alert e mail usano ancora il piano salvato.'}
-            </p>
-            {dirty && (
-              <div className="flex items-center gap-2">
-                <button onClick={() => caricaPiano()} className="btn-secondary !py-1.5 !px-3 text-xs">Annulla</button>
-                <button onClick={salvaPiano} disabled={saving || errori.length > 0} className="btn-primary !py-1.5 !px-3 text-xs">{saving ? 'Salvo…' : 'Salva piano'}</button>
-              </div>
-            )}
           </div>
-        </div>
-      )}
+        )}
+      </LiquidPanel>
     </div>
   )
 }

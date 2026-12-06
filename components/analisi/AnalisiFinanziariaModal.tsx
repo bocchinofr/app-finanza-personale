@@ -8,7 +8,9 @@ import {
 } from '@/types'
 import { calcolaAnalisiFinanziaria, AnalisiFinanziaria } from '@/lib/analisiCalculations'
 import { generaSezioniReport } from '@/lib/generaReportTesto'
-import { generaPromptAI } from '@/lib/generaPromptAI'
+import { generaPromptAI, ContestoPrompt, ProfiloPrompt } from '@/lib/generaPromptAI'
+import InfoBox from '@/components/ui/InfoBox'
+import type { ComposizioneEtf } from '@/lib/portfolioLookthrough'
 import AvvisoPrezzi from '@/components/ui/AvvisoPrezzi'
 
 function calcolaEta(birthDate: string | null | undefined): number | null {
@@ -33,6 +35,9 @@ export default function AnalisiFinanziariaModal({ compact = false }: { compact?:
   const [analisi, setAnalisi] = useState<AnalisiFinanziaria | null>(null)
   const [avvisoPrezzi, setAvvisoPrezzi] = useState<{ erroreRete: boolean; ticker: string[] }>({ erroreRete: false, ticker: [] })
   const [copiato, setCopiato] = useState(false)
+  const [ctx, setCtx] = useState<ContestoPrompt | null>(null)
+  const [domanda, setDomanda] = useState('')
+  const [anonimizza, setAnonimizza] = useState(false)
 
   useEffect(() => { setMounted(true) }, [])
 
@@ -43,12 +48,13 @@ export default function AnalisiFinanziariaModal({ compact = false }: { compact?:
     if (!user) { setLoading(false); return }
 
     const annoCorrente = new Date().getFullYear()
-    const [profRes, liqRes, portRes, movRes, fondoRes] = await Promise.all([
+    const [profRes, liqRes, portRes, movRes, fondoRes, compRes] = await Promise.all([
       supabase.from('profili').select('*').eq('user_id', user.id).single(),
       supabase.from('liquidita').select('*').eq('user_id', user.id).eq('anno', annoCorrente),
       supabase.from('portafoglio').select('*').eq('user_id', user.id),
       supabase.from('movimenti').select('*').eq('user_id', user.id).eq('anno', annoCorrente),
       supabase.from('fondo_pensione').select('*').eq('user_id', user.id).eq('anno', annoCorrente),
+      supabase.from('etf_composizione').select('*'),
     ])
 
     const profilo = profRes.data as (Profilo & { birth_date?: string | null }) | null
@@ -73,9 +79,15 @@ export default function AnalisiFinanziariaModal({ compact = false }: { compact?:
         erroreRete = true
       }
     }
-    setAvvisoPrezzi({
-      erroreRete,
-      ticker: erroreRete ? [] : [...new Set(tickers.filter(t => t && prezziAttuali[t] == null))],
+    const tickerSenzaPrezzo = erroreRete ? [] : [...new Set(tickers.filter(t => t && prezziAttuali[t] == null))]
+    setAvvisoPrezzi({ erroreRete, ticker: tickerSenzaPrezzo })
+    setCtx({
+      portafoglio,
+      prezziAttuali,
+      profilo: profilo as ProfiloPrompt | null,
+      prezziOk: !erroreRete,
+      tickerSenzaPrezzo,
+      composizioni: compRes.error ? [] : ((compRes.data ?? []) as ComposizioneEtf[]),
     })
 
     const risultato = calcolaAnalisiFinanziaria({
@@ -97,9 +109,9 @@ export default function AnalisiFinanziariaModal({ compact = false }: { compact?:
   }
 
   async function copiaPrompt() {
-    if (!analisi) return
+    if (!analisi || !ctx) return
     try {
-      await navigator.clipboard.writeText(generaPromptAI(analisi))
+      await navigator.clipboard.writeText(generaPromptAI(analisi, ctx, { domanda, anonimizza }))
       setCopiato(true)
       setTimeout(() => setCopiato(false), 2000)
     } catch {
@@ -187,6 +199,36 @@ export default function AnalisiFinanziariaModal({ compact = false }: { compact?:
             </div>
           ))}
         </div>
+
+        {!loading && analisi && (
+          <div className="px-5 py-3 border-t border-surface-100 space-y-2 shrink-0">
+            <div className="flex items-center gap-2">
+              <p className="text-xs font-semibold text-gray-900">Prompt per l&apos;AI</p>
+              <InfoBox title="Come funziona">
+                <p>Il prompt contiene profilo, flussi, portafoglio aggiornato e metriche già calcolate (scostamento dal target, concentrazione, valuta, costi, tasse per ogni 1.000 € venduti).</p>
+                <p>Include anche l&apos;esposizione effettiva (look-through su società, settori e paesi) se hai inserito le composizioni degli ETF in Portfolio Analysis.</p>
+                <p>Scegli o scrivi una domanda, copia il prompt e incollalo in un&apos;AI: la decisione finale resta tua.</p>
+                <p>Con «Anonimizza» gli importi sono arrotondati a 100 €, l&apos;età è in fascia e le note libere non vengono incluse.</p>
+              </InfoBox>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {['Devo ribilanciare?', 'Cosa faccio con un calo del 20%?', 'Come investo un nuovo versamento?'].map(q => (
+                <button
+                  key={q} type="button" onClick={() => setDomanda(q)}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${domanda === q ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-surface-200 text-gray-600 hover:bg-surface-50'}`}
+                >{q}</button>
+              ))}
+            </div>
+            <textarea
+              value={domanda} onChange={e => setDomanda(e.target.value)} maxLength={300} rows={2}
+              placeholder="La tua domanda (facoltativa)" className="input text-xs"
+            />
+            <label className="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+              <input type="checkbox" checked={anonimizza} onChange={e => setAnonimizza(e.target.checked)} />
+              Anonimizza (importi arrotondati, niente note libere)
+            </label>
+          </div>
+        )}
 
         {!loading && analisi && (
           <div className="px-5 py-3 border-t border-surface-100 flex flex-wrap gap-2 shrink-0">

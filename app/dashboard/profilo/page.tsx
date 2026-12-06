@@ -48,7 +48,7 @@ const EMPLOYMENT_LABELS: Record<string, string> = {
   studente: 'Studente',
 }
 
-type Sezione = 'dati' | 'obiettivi' | 'pensione' | 'rischio'
+type Sezione = 'dati' | 'obiettivi' | 'pensione' | 'rischio' | 'piano'
 
 interface Form {
   nome: string
@@ -61,11 +61,34 @@ interface Form {
   pensionType: 'categoria' | 'privato' | ''
   riskAnswers: Record<string, number>
   newsletter: boolean
+  // Piano e regole (campi numerici come stringhe, vuoto = non impostato)
+  nucleo: string
+  figli: string
+  redditi: string
+  fireTarget: string
+  fireAnno: string
+  fondoEmergenze: string
+  maxSatellite: string
+  zainettoMinus: string
+  zainettoScadenza: string
+  mutuoRata: string
+  mutuoAnni: string
+  pianoNote: string
+}
+
+const nStr = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v))
+function nNum(v: string): number | null {
+  const t = v.trim().replace(',', '.')
+  if (t === '') return null
+  const n = Number(t)
+  return Number.isFinite(n) ? n : null
 }
 
 const EMPTY: Form = {
   nome: '', birthDate: '', employment: '', goals: [], goalsNote: '',
   hasPension: false, pensionTfr: false, pensionType: '', riskAnswers: {}, newsletter: true,
+  nucleo: '', figli: '', redditi: '', fireTarget: '', fireAnno: '', fondoEmergenze: '', maxSatellite: '',
+  zainettoMinus: '', zainettoScadenza: '', mutuoRata: '', mutuoAnni: '', pianoNote: '',
 }
 
 function rischioCompleto(answers: Record<string, number>) {
@@ -199,6 +222,18 @@ export default function ProfiloPage() {
           pensionType: data.pension_fund_type ?? '',
           riskAnswers: data.risk_answers ?? {},
           newsletter: data.newsletter_attiva ?? true,
+          nucleo: nStr(data.nucleo_componenti),
+          figli: nStr(data.figli),
+          redditi: nStr(data.redditi_famiglia),
+          fireTarget: nStr(data.fire_target_eur),
+          fireAnno: nStr(data.fire_anno_target),
+          fondoEmergenze: nStr(data.fondo_emergenze_eur),
+          maxSatellite: nStr(data.max_satellite_pct),
+          zainettoMinus: nStr(data.zainetto_minus_eur),
+          zainettoScadenza: data.zainetto_scadenza ?? '',
+          mutuoRata: nStr(data.mutuo_rata_eur),
+          mutuoAnni: nStr(data.mutuo_anni_residui),
+          pianoNote: data.piano_note ?? '',
         }
         setSaved(f)
         setForm(f)
@@ -262,6 +297,18 @@ export default function ProfiloPage() {
         pension_fund_tfr: form.hasPension ? form.pensionTfr : false,
         pension_fund_type: form.hasPension ? form.pensionType : null,
         newsletter_attiva: form.newsletter,
+        nucleo_componenti: nNum(form.nucleo),
+        figli: nNum(form.figli),
+        redditi_famiglia: nNum(form.redditi),
+        fire_target_eur: nNum(form.fireTarget),
+        fire_anno_target: nNum(form.fireAnno),
+        fondo_emergenze_eur: nNum(form.fondoEmergenze),
+        max_satellite_pct: nNum(form.maxSatellite),
+        zainetto_minus_eur: nNum(form.zainettoMinus),
+        zainetto_scadenza: form.zainettoScadenza || null,
+        mutuo_rata_eur: nNum(form.mutuoRata),
+        mutuo_anni_residui: nNum(form.mutuoAnni),
+        piano_note: form.pianoNote.trim() || null,
         risk_answers: Object.keys(form.riskAnswers).length > 0 ? form.riskAnswers : null,
         risk_profile_score: score,
         risk_profile_label: label,
@@ -427,6 +474,28 @@ export default function ProfiloPage() {
         )}
       </SezioneCard>
 
+      {/* Piano e regole */}
+      <SezioneCard
+        titolo="Piano e regole" icona={<IconShield size={16} />} onModifica={() => apri('piano')}
+        labelModifica={saved.fondoEmergenze || saved.fireTarget ? 'Modifica' : 'Compila'}
+        headerExtra={
+          <InfoBox title="A cosa serve">
+            <p>Questi dati arricchiscono il prompt per l&apos;AI nell&apos;Analisi Finanziaria: obiettivo FIRE, fondo emergenze, limite sui satelliti, zainetto fiscale e le tue regole di ribilanciamento.</p>
+            <p>Sono tutti facoltativi: se vuoti, il prompt scrive «N/D».</p>
+          </InfoBox>
+        }
+      >
+        <div className="pt-1">
+          <Riga label="Obiettivo FIRE" value={saved.fireTarget ? `€${Number(saved.fireTarget).toLocaleString('it-IT')}${saved.fireAnno ? ` · ${saved.fireAnno}` : ''}` : '–'} />
+          <Riga label="Fondo emergenze (target)" value={saved.fondoEmergenze ? `€${Number(saved.fondoEmergenze).toLocaleString('it-IT')}` : '–'} />
+          <Riga label="Nucleo" value={saved.nucleo || saved.figli || saved.redditi ? `${saved.nucleo || '–'} componenti · ${saved.figli || '0'} figli · ${saved.redditi || '–'} redditi` : '–'} />
+          <Riga label="Max satelliti (% azionario)" value={saved.maxSatellite ? `${saved.maxSatellite}%` : '–'} />
+          <Riga label="Zainetto fiscale" value={saved.zainettoMinus ? `€${Number(saved.zainettoMinus).toLocaleString('it-IT')}${saved.zainettoScadenza ? ` · scade ${saved.zainettoScadenza}` : ''}` : '–'} />
+          <Riga label="Mutuo" value={saved.mutuoRata ? `€${saved.mutuoRata}/mese · ${saved.mutuoAnni || '–'} anni` : '–'} />
+          <Riga label="Regole e piano" value={saved.pianoNote ? <span className="line-clamp-2">{saved.pianoNote}</span> : '–'} />
+        </div>
+      </SezioneCard>
+
       {/* Popup di modifica */}
       <Drawer open={drawer === 'dati'} onClose={chiudi} variant="center" closeOnBlankClick={false}
         title="Dati personali" subtitle="Modifica i tuoi dati">
@@ -457,6 +526,72 @@ export default function ProfiloPage() {
             <input type="checkbox" checked={form.newsletter} onChange={e => upd('newsletter', e.target.checked)} className="mt-1" />
             <span>Ricevi la newsletter con novità e funzioni dell&apos;app<span className="block text-xs text-gray-400">Gli alert del portafoglio non sono interessati.</span></span>
           </label>
+        </div>
+        <FooterSalva onSalva={salva} onAnnulla={chiudi} saving={saving} error={error} />
+      </Drawer>
+
+      <Drawer open={drawer === 'piano'} onClose={chiudi} variant="center" closeOnBlankClick={false}
+        title="Piano e regole" subtitle="Dati per il prompt AI di Analisi Finanziaria (tutti facoltativi)">
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Componenti</label>
+              <input type="number" inputMode="numeric" value={form.nucleo} onChange={e => upd('nucleo', e.target.value)} className="input" placeholder="3" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Figli</label>
+              <input type="number" inputMode="numeric" value={form.figli} onChange={e => upd('figli', e.target.value)} className="input" placeholder="1" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Redditi</label>
+              <input type="number" inputMode="numeric" value={form.redditi} onChange={e => upd('redditi', e.target.value)} className="input" placeholder="2" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Obiettivo FIRE (€)</label>
+              <input type="number" inputMode="decimal" value={form.fireTarget} onChange={e => upd('fireTarget', e.target.value)} className="input" placeholder="1200000" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Anno obiettivo</label>
+              <input type="number" inputMode="numeric" value={form.fireAnno} onChange={e => upd('fireAnno', e.target.value)} className="input" placeholder="2045" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Fondo emergenze (€)</label>
+              <input type="number" inputMode="decimal" value={form.fondoEmergenze} onChange={e => upd('fondoEmergenze', e.target.value)} className="input" placeholder="25000" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Max satelliti (% azionario)</label>
+              <input type="number" inputMode="decimal" value={form.maxSatellite} onChange={e => upd('maxSatellite', e.target.value)} className="input" placeholder="20" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Zainetto fiscale (€)</label>
+              <input type="number" inputMode="decimal" value={form.zainettoMinus} onChange={e => upd('zainettoMinus', e.target.value)} className="input" placeholder="0" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Scadenza zainetto</label>
+              <input type="date" value={form.zainettoScadenza} onChange={e => upd('zainettoScadenza', e.target.value)} className="input" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Rata mutuo (€/mese)</label>
+              <input type="number" inputMode="decimal" value={form.mutuoRata} onChange={e => upd('mutuoRata', e.target.value)} className="input" placeholder="340" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Anni residui</label>
+              <input type="number" inputMode="numeric" value={form.mutuoAnni} onChange={e => upd('mutuoAnni', e.target.value)} className="input" placeholder="9" />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">Regole e piano (PAC, bande di ribilanciamento, regole sui crolli)</label>
+            <textarea value={form.pianoNote} onChange={e => upd('pianoNote', e.target.value)} maxLength={1000} rows={5} className="input"
+              placeholder="Es. PAC 700 €/mese su SWDA, XDEV, XS5E. Sotto il 65% azionario il surplus va tutto in azionario…" />
+          </div>
         </div>
         <FooterSalva onSalva={salva} onAnnulla={chiudi} saving={saving} error={error} />
       </Drawer>

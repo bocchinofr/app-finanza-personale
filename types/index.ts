@@ -122,6 +122,19 @@ export interface Profilo {
   accumulo_molt_max?: number | null
   // Iscrizione alla newsletter (default true)
   newsletter_attiva?: boolean
+  // Piano e regole (usati dal prompt AI di Analisi Finanziaria)
+  nucleo_componenti?: number | null
+  figli?: number | null
+  redditi_famiglia?: number | null
+  fire_target_eur?: number | null
+  fire_anno_target?: number | null
+  fondo_emergenze_eur?: number | null
+  max_satellite_pct?: number | null
+  zainetto_minus_eur?: number | null
+  zainetto_scadenza?: string | null
+  mutuo_rata_eur?: number | null
+  mutuo_anni_residui?: number | null
+  piano_note?: string | null
 }
 
 // Flag di svincolo per conto di liquidità: decoupled dalla riga mensile

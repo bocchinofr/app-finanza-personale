@@ -11,6 +11,7 @@ import { HeatmapCell } from '@/components/charts/HeatmapCell'
 import KpiCard from '@/components/ui/KpiCard'
 import Drawer from '@/components/ui/Drawer'
 import AvvisoPrezzi from '@/components/ui/AvvisoPrezzi'
+import RendimentoReale from '@/components/portfolio/RendimentoReale'
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts'
 import type { Gestione } from './useGestione'
 import { MESI_LABEL, CLASSE_LABEL, CLASSE_COLOR, fmtK, HEAT_COLORS, interpolateColor } from './useGestione'
@@ -147,6 +148,8 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                   </div>
                 )
               })()}
+
+              <RendimentoReale portafoglio={portafoglio} prezziAttuali={prezziAttuali} />
 
               {/* Pannelli (uno alla volta): Piano di accumulo e Dettaglio alert */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

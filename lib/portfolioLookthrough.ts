@@ -30,6 +30,7 @@ export interface ComposizioneEtf {
   settori: VocePeso[]
   paesi: VocePeso[]
   aggiornato_at: string | null
+  usa_condivisa?: boolean // true: top_holdings/settori/paesi arrivano da etf_composizione_condivisa (per ISIN)
 }
 
 export interface PosizioneEtf {

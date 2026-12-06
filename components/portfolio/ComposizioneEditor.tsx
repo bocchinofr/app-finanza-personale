@@ -4,13 +4,31 @@ import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ComposizioneEtf, VocePeso, parseIncolla } from '@/lib/portfolioLookthrough'
 import { normalizzaSettore, normalizzaPaese } from '@/lib/normalizzaNomi'
+import SegmentedControl from '@/components/ui/SegmentedControl'
+
+export type CategoriaEtf = 'generalista' | 'tematico'
+export interface CondivisaEtf {
+  isin: string
+  nome: string | null
+  categoria: CategoriaEtf
+  top_holdings: VocePeso[]
+  settori: VocePeso[]
+  paesi: VocePeso[]
+  aggiornato_at: string
+  verificato_at: string
+}
 
 interface Props {
   etfNome: string
   iniziale: ComposizioneEtf | null
+  isin?: string                    // ISIN normalizzato dell'ETF (vuoto per strumenti simulati)
+  condivisa?: CondivisaEtf | null  // composizione condivisa già censita per questo ISIN
+  usaCondivisa?: boolean
+  isAdmin?: boolean
   saving: boolean
   onClose: () => void
-  onSave: (dati: { top_holdings: VocePeso[]; settori: VocePeso[]; paesi: VocePeso[] }) => void
+  onSave: (dati: { top_holdings: VocePeso[]; settori: VocePeso[]; paesi: VocePeso[] }, pubblica?: { categoria: CategoriaEtf }) => void
+  onToggleCondivisa?: (usa: boolean) => void
 }
 
 const aTesto = (v: VocePeso[] | undefined) =>
@@ -84,7 +102,12 @@ function Blocco({
   )
 }
 
-export default function ComposizioneEditor({ etfNome, iniziale, saving, onClose, onSave }: Props) {
+export default function ComposizioneEditor({
+  etfNome, iniziale, isin, condivisa, usaCondivisa, isAdmin, saving, onClose, onSave, onToggleCondivisa,
+}: Props) {
+  const [modo, setModo] = useState<'condivisa' | 'personale'>(condivisa && usaCondivisa ? 'condivisa' : 'personale')
+  const [pubblica, setPubblica] = useState(false)
+  const [categoria, setCategoria] = useState<CategoriaEtf>(condivisa?.categoria ?? 'generalista')
   const [holdings, setHoldings] = useState(aTesto(iniziale?.top_holdings))
   const [settori, setSettori] = useState(aTesto(iniziale?.settori))
   const [paesi, setPaesi] = useState(aTesto(iniziale?.paesi))
@@ -94,6 +117,9 @@ export default function ComposizioneEditor({ etfNome, iniziale, saving, onClose,
   const pp = useMemo(() => parseIncolla(paesi), [paesi])
   const bloccato = ph.somma > 100.5 || ps.somma > 100.5 || pp.somma > 100.5
   const vuoto = ph.voci.length + ps.voci.length + pp.voci.length === 0
+  const completa = ph.voci.length > 0 && ps.voci.length > 0 && pp.voci.length > 0
+  const puoiPubblicare = !!isAdmin && !!isin && completa
+  const fmt = (iso: string) => new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
@@ -113,21 +139,70 @@ export default function ComposizioneEditor({ etfNome, iniziale, saving, onClose,
           Nessun dato viene completato o stimato.
         </p>
 
+        {condivisa && (
+          <div className="mb-4 rounded-lg border border-surface-200 bg-surface-50 p-3 space-y-2">
+            <SegmentedControl
+              ariaLabel="Origine della composizione" value={modo} onChange={setModo}
+              options={[{ value: 'condivisa', label: 'Condivisa (consigliata)' }, { value: 'personale', label: 'Personale' }]}
+            />
+            <p className="text-[11px] text-gray-500 leading-relaxed">
+              {modo === 'condivisa'
+                ? `Composizione verificata per l'ISIN ${condivisa.isin}, aggiornata il ${fmt(condivisa.aggiornato_at)}. Se viene aggiornata, la tua analisi si aggiorna da sola.`
+                : 'Usi dati inseriti da te: restano come sono finché non li modifichi tu.'}
+            </p>
+          </div>
+        )}
+
+        {modo === 'condivisa' && condivisa ? (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12px] text-emerald-800">
+            {condivisa.top_holdings.length} partecipazioni · {condivisa.settori.length} settori · {condivisa.paesi.length} paesi
+          </div>
+        ) : (
         <div className="space-y-4">
           <Blocco titolo="Prime partecipazioni" aiuto="di solito le prime 10" valore={holdings} onChange={setHoldings} attesaMax={10} />
           <Blocco titolo="Settori" aiuto="tutte le righe disponibili" valore={settori} onChange={setSettori} attesaMax={12} tipo="settori" />
           <Blocco titolo="Paesi" aiuto="almeno i primi 5-8" valore={paesi} onChange={setPaesi} attesaMax={15} tipo="paesi" />
         </div>
+        )}
+
+        {modo === 'personale' && puoiPubblicare && (
+          <label className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-900 cursor-pointer">
+            <input type="checkbox" className="mt-0.5" checked={pubblica} onChange={e => setPubblica(e.target.checked)} />
+            <span className="flex-1">
+              <strong>Pubblica come composizione condivisa</strong> per l&apos;ISIN {isin}
+              {condivisa ? ' (sostituisce la versione attuale)' : ''}. Gli utenti con lo stesso ETF potranno usarla e restare aggiornati.
+              {pubblica && (
+                <span className="mt-2 flex items-center gap-2">
+                  <span>Tipo di ETF:</span>
+                  <select value={categoria} onChange={e => setCategoria(e.target.value as CategoriaEtf)} className="input !py-1 !w-auto text-xs">
+                    <option value="generalista">Generalista (verifica ogni 12 mesi)</option>
+                    <option value="tematico">Tematico / concentrato (ogni 6 mesi)</option>
+                  </select>
+                </span>
+              )}
+            </span>
+          </label>
+        )}
 
         <div className="flex items-center justify-end gap-2 mt-5">
           <button onClick={onClose} className="btn-secondary text-sm">Annulla</button>
-          <button
-            disabled={saving || bloccato || vuoto}
-            onClick={() => onSave({ top_holdings: ph.voci, settori: ps.voci, paesi: pp.voci })}
-            className="btn-primary text-sm"
-          >
-            {saving ? 'Salvo…' : 'Salva composizione'}
-          </button>
+          {modo === 'condivisa' && condivisa ? (
+            <button
+              disabled={saving || !!usaCondivisa}
+              onClick={() => onToggleCondivisa?.(true)}
+              className="btn-primary text-sm"
+            >
+              {usaCondivisa ? 'Già in uso' : saving ? 'Salvo…' : 'Usa composizione condivisa'}
+            </button>
+          ) : (
+            <button
+              disabled={saving || bloccato || vuoto}
+              onClick={() => onSave({ top_holdings: ph.voci, settori: ps.voci, paesi: pp.voci }, pubblica && puoiPubblicare ? { categoria } : undefined)}
+              className="btn-primary text-sm"
+            >
+              {saving ? 'Salvo…' : pubblica && puoiPubblicare ? 'Salva e pubblica' : 'Salva composizione'}
+            </button>
+          )}
         </div>
       </div>
     </div>,

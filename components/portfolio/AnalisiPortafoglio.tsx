@@ -15,7 +15,7 @@ import SegmentedControl from '@/components/ui/SegmentedControl'
 import Drawer from '@/components/ui/Drawer'
 import AnalisiPortafoglioInfoBox from './AnalisiPortafoglioInfoBox'
 import AllocazioneDonut from './AllocazioneDonut'
-import ComposizioneEditor from './ComposizioneEditor'
+import ComposizioneEditor, { CategoriaEtf, CondivisaEtf } from './ComposizioneEditor'
 import NuovoStrumentoModal from './NuovoStrumentoModal'
 import SimulatoreRiallocazione from './SimulatoreRiallocazione'
 
@@ -28,6 +28,10 @@ interface Props {
 }
 
 const TH = 'py-2 px-3 text-[10px] font-semibold uppercase tracking-wide text-gray-400 bg-surface-50 border-b border-surface-200 leading-tight'
+// Promemoria: mesi trascorsi e soglia di verifica (tematici/concentrati 6 mesi, generalisti 12)
+const mesiDa = (iso: string | null | undefined) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / (30.44 * 86400000)) : null)
+const sogliaMesi = (cat?: string | null) => (cat === 'tematico' ? 6 : 12)
+const chiaveIsin = (s?: string | null) => (s ?? '').trim().toUpperCase()
 const COLORI_ETF = ['#3f6b4f', '#4a6fa1', '#c28b3c', '#8a6aa8', '#b5543f', '#5c8752', '#7a8794']
 
 interface RigaAsset {
@@ -84,6 +88,8 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
   const [societaPopup, setSocietaPopup] = useState(false)
   const [societaSel, setSocietaSel] = useState<string | null>(null)   // chiave della società di cui mostrare il dettaglio
   const [composizioni, setComposizioni] = useState<ComposizioneEtf[]>([])
+  const [condivise, setCondivise] = useState<CondivisaEtf[]>([])
+  const [isAdmin, setIsAdmin] = useState(false)
   const [loading, setLoading] = useState(true)
   const [errore, setErrore] = useState('')
   const [prezziLocali, setPrezziLocali] = useState<Record<string, { price: number }>>({})
@@ -120,6 +126,14 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
       setErrore('')
       setComposizioni((data as ComposizioneEtf[]) ?? [])
     }
+    // Composizioni condivise per ISIN (se la tabella non c'è ancora, la funzione resta semplicemente spenta)
+    const { data: cond } = await supabase.from('etf_composizione_condivisa').select('*')
+    setCondivise((cond as CondivisaEtf[]) ?? [])
+    const { data: { user } } = await supabase.auth.getUser()
+    if (user) {
+      const { data: p } = await supabase.from('profili').select('is_admin').eq('user_id', user.id).single()
+      setIsAdmin(p?.is_admin ?? false)
+    }
     setLoading(false)
   }, [supabase])
 
@@ -152,7 +166,17 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
       .map(r => ({ id: r.asset.id as string, nome: r.asset.nome || r.asset.asset, ticker: r.asset.ticker, valore: r.valore })),
     [righe]
   )
-  const lt = useMemo(() => calcolaLookthrough(etfAzionari, composizioni), [etfAzionari, composizioni])
+  // Composizioni effettive: se l'utente usa quella condivisa, i dati vengono dall'ISIN censito (sempre aggiornati)
+  const condivisaPerIsin = useMemo(() => new Map(condivise.map(c => [chiaveIsin(c.isin), c])), [condivise])
+  const composizioniEff: ComposizioneEtf[] = useMemo(() => {
+    const isinPerId = new Map(portafoglio.map(a => [a.id as string, chiaveIsin(a.isin)]))
+    return composizioni.map(c => {
+      const s = c.usa_condivisa ? condivisaPerIsin.get(isinPerId.get(c.portafoglio_id) ?? '') : undefined
+      return s ? { ...c, top_holdings: s.top_holdings, settori: s.settori, paesi: s.paesi, aggiornato_at: s.aggiornato_at } : c
+    })
+  }, [composizioni, condivisaPerIsin, portafoglio])
+  const compEffById = useMemo(() => new Map(composizioniEff.map(c => [c.portafoglio_id, c])), [composizioniEff])
+  const lt = useMemo(() => calcolaLookthrough(etfAzionari, composizioniEff), [etfAzionari, composizioniEff])
   const etfPerId = useMemo(() => new Map(etfAzionari.map(e => [e.id, e])), [etfAzionari])
   const socDett = societaSel ? lt.societa.find(x => x.chiave === societaSel) ?? null : null
   const coloreEtf = useMemo(() => {
@@ -183,19 +207,52 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
       setErrore(
         error.message.includes('meta')
           ? 'Colonna meta mancante: esegui la migrazione create_etf_composizione_meta.sql su Supabase.'
-          : `Salvataggio non riuscito: ${error.message}`
+          : error.message.includes('usa_condivisa')
+            ? 'Colonna usa_condivisa mancante: esegui la migrazione create_etf_composizione_condivisa.sql su Supabase.'
+            : `Salvataggio non riuscito: ${error.message}`
       )
       return false
     }
     return true
   }
 
-  async function salvaComposizione(id: string, dati: { top_holdings: VocePeso[]; settori: VocePeso[]; paesi: VocePeso[] }) {
+  async function salvaComposizione(
+    id: string,
+    dati: { top_holdings: VocePeso[]; settori: VocePeso[]; paesi: VocePeso[] },
+    pubblica?: { categoria: CategoriaEtf },
+  ) {
     setSaving(true)
-    const ok = await scrivi(id, dati)
+    const asset = portafoglio.find(a => a.id === id)
+    const isin = chiaveIsin(asset?.isin)
+    // Salvando dati personali si esce dalla modalità "condivisa"; pubblicando, anche l'admin passa alla condivisa
+    let ok = await scrivi(id, { ...dati, usa_condivisa: !!(pubblica && isin) })
+    if (ok && pubblica && isin && isAdmin) {
+      const adesso = new Date().toISOString()
+      const { error } = await supabase.from('etf_composizione_condivisa').upsert(
+        { isin, nome: asset?.nome || asset?.asset || null, categoria: pubblica.categoria, ...dati, aggiornato_at: adesso, verificato_at: adesso },
+        { onConflict: 'isin' }
+      )
+      if (error) { setErrore(`Pubblicazione non riuscita: ${error.message}`); ok = false }
+    }
     setSaving(false)
     if (!ok) return
     setEditId(null)
+    await carica()
+  }
+
+  async function impostaCondivisa(id: string, usa: boolean) {
+    setSaving(true)
+    const ok = await scrivi(id, { usa_condivisa: usa })
+    setSaving(false)
+    if (!ok) return
+    setEditId(null)
+    await carica()
+  }
+
+  async function segnaVerificata(isin: string) {
+    const { error } = await supabase.from('etf_composizione_condivisa')
+      .update({ verificato_at: new Date().toISOString() }).eq('isin', isin)
+    if (error) { setErrore(`Aggiornamento non riuscito: ${error.message}`); return }
     await carica()
   }
 
@@ -243,6 +300,34 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
       </div>
 
       {errore && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-[13px] text-red-700">{errore}</div>}
+      {(() => {
+        // Promemoria verifica composizioni: admin -> condivise scadute; utenti -> proprie composizioni vecchie
+        const idAz = new Set(etfAzionari.map(e => e.id))
+        const scaduteCond = isAdmin ? condivise.filter(c => (mesiDa(c.verificato_at) ?? 0) >= sogliaMesi(c.categoria)) : []
+        const nPers = composizioni.filter(c => idAz.has(c.portafoglio_id) && !c.usa_condivisa
+          && (c.top_holdings.length + c.settori.length + c.paesi.length) > 0 && (mesiDa(c.aggiornato_at) ?? 0) >= 12).length
+        if (scaduteCond.length === 0 && nPers === 0) return null
+        return (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-[13px] text-amber-800 space-y-1">
+            {scaduteCond.length > 0 && (
+              <>
+                <p className="font-medium">Composizioni condivise da verificare</p>
+                {scaduteCond.map(c => (
+                  <div key={c.isin} className="flex flex-wrap items-center gap-2 text-[12px]">
+                    <span className="font-mono">{c.nome || c.isin}</span>
+                    <span className="text-amber-700">verificata {mesiDa(c.verificato_at)} mesi fa ({c.categoria})</span>
+                    <button onClick={() => segnaVerificata(c.isin)} className="underline hover:no-underline">Segna come verificata</button>
+                  </div>
+                ))}
+                <p className="text-[11px] text-amber-700">Se è cambiata, apri l&apos;ETF dalla tabella e ripubblica la composizione.</p>
+              </>
+            )}
+            {nPers > 0 && (
+              <p>{nPers === 1 ? '1 composizione inserita' : `${nPers} composizioni inserite`} da oltre 12 mesi: ricontrolla i pesi su justETF o sul sito dell&apos;emittente (le righe sono evidenziate in giallo).</p>
+            )}
+          </div>
+        )
+      })()}
       {!prezziLive && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-[13px] text-amber-800">
           Prezzi live non disponibili: i valori sono calcolati al prezzo di carico.
@@ -252,7 +337,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
       {vista === 'simulatore' ? (
         <SimulatoreRiallocazione
           strumentiReali={strumentiReali}
-          composizioni={composizioni}
+          composizioni={composizioniEff}
           liquidita={liquidita}
           onNuovo={() => setNuovoAperto(true)}
           onEditComposizione={id => setEditId(id)}
@@ -305,8 +390,10 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                     <tbody>
                       {righe.map(r => {
                         const az = r.classe === 'azionario'
-                        const comp = r.asset.id ? compById.get(r.asset.id) : undefined
+                        const comp = r.asset.id ? compEffById.get(r.asset.id) : undefined
                         const ha = !!comp && (comp.top_holdings.length + comp.settori.length + comp.paesi.length > 0)
+                        const usaCond = !!(r.asset.id && compById.get(r.asset.id)?.usa_condivisa) && condivisaPerIsin.has(chiaveIsin(r.asset.isin))
+                        const vecchia = ha && !usaCond && (mesiDa(comp?.aggiornato_at) ?? 0) >= 12
                         const colore = r.asset.id ? coloreEtf.get(r.asset.id) : undefined
                         return (
                           <tr key={r.asset.id ?? r.asset.asset}>
@@ -344,11 +431,12 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                               {az ? (
                                 <button
                                   onClick={() => setEditId(r.asset.id ?? null)}
+                                  title={vecchia ? 'Inserita da oltre 12 mesi: da verificare' : usaCond ? 'Composizione condivisa, si aggiorna da sola' : undefined}
                                   className={`text-[11px] px-2 py-1 rounded-full border transition-colors whitespace-nowrap ${
-                                    ha ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                    ha && !vecchia ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                                        : 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'}`}
                                 >
-                                  {ha ? fmtData(comp?.aggiornato_at ?? null) : 'Inserisci'}
+                                  {ha ? `${usaCond ? 'Condivisa · ' : ''}${fmtData(comp?.aggiornato_at ?? null)}` : 'Inserisci'}
                                 </button>
                               ) : <span className="text-[11px] text-gray-300">n/d</span>}
                             </td>
@@ -560,9 +648,14 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
         <ComposizioneEditor
           etfNome={editNome}
           iniziale={compById.get(editId) ?? null}
+          isin={chiaveIsin(editRealeRow?.asset.isin)}
+          condivisa={condivisaPerIsin.get(chiaveIsin(editRealeRow?.asset.isin)) ?? null}
+          usaCondivisa={!!compById.get(editId)?.usa_condivisa}
+          isAdmin={isAdmin}
           saving={saving}
           onClose={() => setEditId(null)}
-          onSave={dati => salvaComposizione(editId, dati)}
+          onSave={(dati, pubblica) => salvaComposizione(editId, dati, pubblica)}
+          onToggleCondivisa={usa => impostaCondivisa(editId, usa)}
         />
       )}
       {nuovoAperto && (

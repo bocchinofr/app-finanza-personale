@@ -76,6 +76,11 @@ export default function LoginPage() {
           {mode === 'login' ? 'Non hai un account? Registrati' : 'Hai già un account? Accedi'}
         </button>
       </div>
+
+      <p className="mt-3 text-center text-[11px] text-gray-400">
+        {mode === 'signup' ? 'Creando l\'account confermi di aver letto l\'' : 'Leggi l\''}
+        <a href="/privacy" target="_blank" rel="noreferrer" className="underline hover:text-gray-600">informativa privacy</a>.
+      </p>
     </div>
   )
 }

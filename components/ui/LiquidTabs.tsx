@@ -71,7 +71,7 @@ export default function LiquidTabs({
   return (
     <div ref={wrap} role="tablist" className={`relative flex gap-1 rounded-2xl bg-white ring-1 ring-surface-200 p-1.5 ${className}`}>
       <style>{CSS}</style>
-      <span aria-hidden className="liquid-pill absolute top-1.5 bottom-1.5 rounded-xl bg-accent2-700" style={stile} />
+      <span aria-hidden className="liquid-pill absolute top-1.5 bottom-1.5 rounded-xl bg-accent2-100" style={stile} />
       {items.map(it => {
         const on = it.key === value
         return (
@@ -81,15 +81,15 @@ export default function LiquidTabs({
             role="tab"
             aria-selected={on}
             onClick={() => onChange(it.key)}
-            className={`relative z-10 flex-1 min-w-0 rounded-xl px-2 sm:px-4 py-2 text-left transition-colors duration-200 ${on ? 'text-white' : 'text-gray-600 hover:text-gray-900'}`}
+            className={`relative z-10 flex-1 min-w-0 rounded-xl px-2 sm:px-4 py-2 text-left transition-colors duration-200 ${on ? 'text-accent2-700' : 'text-gray-500 hover:text-gray-900'}`}
           >
             <span className="flex items-center gap-2">
               {it.step && (
-                <span className={`shrink-0 w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center transition-colors duration-200 ${on ? 'bg-white/20 text-white' : 'bg-surface-100 text-gray-500'}`}>{it.step}</span>
+                <span className={`shrink-0 w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center transition-colors duration-200 ${on ? 'bg-accent2-700 text-white' : 'bg-surface-100 text-gray-500'}`}>{it.step}</span>
               )}
               <span className="text-sm font-semibold truncate">{it.label}</span>
             </span>
-            {it.sub && <span className={`hidden sm:block mt-0.5 text-[11px] truncate transition-colors duration-200 ${on ? 'text-white/80' : 'text-gray-400'}`}>{it.sub}</span>}
+            {it.sub && <span className={`hidden sm:block mt-0.5 text-[11px] truncate transition-colors duration-200 ${on ? 'text-accent2-700/80' : 'text-gray-400'}`}>{it.sub}</span>}
           </button>
         )
       })}

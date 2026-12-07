@@ -46,17 +46,17 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
       {/* Modalità focus: quando un pannello è aperto, il resto della pagina sparisce */}
       {pannello && (
         <div className="flex flex-col gap-4 panel-in">
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-accent2-700 text-white px-4 py-3 shadow-md">
-            <button type="button" onClick={() => setPannello(null)} className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-3 py-1.5 text-xs font-semibold transition-colors">
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-white ring-1 ring-surface-200 text-gray-900 px-4 py-3">
+            <button type="button" onClick={() => setPannello(null)} className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-surface-100 hover:bg-surface-200 text-gray-700 px-3 py-1.5 text-xs font-semibold transition-colors">
               <span aria-hidden>←</span> Portafoglio
             </button>
             <div className="min-w-0 flex-1 text-center">
               <p className="num-display text-sm sm:text-base font-semibold truncate">{TITOLI[pannello].t}</p>
-              <p className="hidden sm:block text-xs text-white/75 truncate">{TITOLI[pannello].s}</p>
+              <p className="hidden sm:block text-xs text-gray-500 truncate">{TITOLI[pannello].s}</p>
             </div>
-            <button type="button" onClick={() => setPannello(null)} aria-label="Chiudi" className="shrink-0 w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-sm leading-none transition-colors">✕</button>
+            <button type="button" onClick={() => setPannello(null)} aria-label="Chiudi" className="shrink-0 w-8 h-8 rounded-full bg-surface-100 hover:bg-surface-200 text-gray-600 text-sm leading-none transition-colors">✕</button>
           </div>
-          <div className="rounded-2xl bg-accent2-50/50 ring-1 ring-accent2-100 p-2.5 sm:p-4">
+          <div className="rounded-2xl bg-surface-50 ring-1 ring-surface-200 p-2.5 sm:p-4">
               {pannello === 'piano' && (
                 <div>
                 <PianoAccumulo

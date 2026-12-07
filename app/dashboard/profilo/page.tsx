@@ -7,6 +7,7 @@ import Drawer from '@/components/ui/Drawer'
 import InfoBox from '@/components/ui/InfoBox'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import { IconUser, IconShield, IconChart, IconCheck } from '@/components/ui/Icons'
+import { raccogliBackup, scaricaJson, scaricaExcel } from '@/lib/backupDati'
 
 function getRiskLabel(score: number): string {
   if (score <= 30) return 'Conservativo'
@@ -202,6 +203,8 @@ export default function ProfiloPage() {
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [backup, setBackup] = useState<'excel' | 'json' | null>(null)
+  const [backupErr, setBackupErr] = useState('')
 
   useEffect(() => {
     async function load() {
@@ -332,6 +335,23 @@ export default function ProfiloPage() {
       setError(err instanceof Error ? err.message : 'Errore nel salvataggio')
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function esporta(tipo: 'excel' | 'json') {
+    setBackupErr('')
+    setBackup(tipo)
+    try {
+      const b = await raccogliBackup(supabase)
+      if (tipo === 'json') scaricaJson(b)
+      else await scaricaExcel(b)
+      const errori = Object.keys(b.meta.errori)
+      if (errori.length > 0) setBackupErr(`Backup scaricato, ma non è stato possibile leggere: ${errori.join(', ')}`)
+      else setMessage('Backup scaricato')
+    } catch (err: unknown) {
+      setBackupErr(err instanceof Error ? err.message : 'Errore durante il backup')
+    } finally {
+      setBackup(null)
     }
   }
 
@@ -495,6 +515,32 @@ export default function ProfiloPage() {
           <Riga label="Regole e piano" value={saved.pianoNote ? <span className="line-clamp-2">{saved.pianoNote}</span> : '–'} />
         </div>
       </SezioneCard>
+
+      {/* Backup dati */}
+      <section className="card flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+            <span className="h-7 w-7 shrink-0 inline-flex items-center justify-center rounded-lg bg-brand-50 text-brand-700">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" /></svg>
+            </span>
+            Backup dei dati
+            <InfoBox title="Backup dei dati">
+              <p>Scarica una copia di tutti i tuoi dati: profilo, liquidità, movimenti, portafoglio, storici, piano di accumulo e alert.</p>
+              <p>Excel ha un foglio per ogni tabella, comodo da consultare. Il JSON è un unico file completo, utile da conservare.</p>
+            </InfoBox>
+          </h2>
+          <p className="text-xs text-gray-500 mt-1">Solo i tuoi dati, in Excel o JSON.</p>
+          {backupErr && <p className="text-xs text-red-600 mt-1">{backupErr}</p>}
+        </div>
+        <div className="flex gap-2 shrink-0">
+          <button type="button" onClick={() => esporta('excel')} disabled={backup !== null} className="btn-primary">
+            {backup === 'excel' ? 'Preparo…' : 'Scarica Excel'}
+          </button>
+          <button type="button" onClick={() => esporta('json')} disabled={backup !== null} className="btn-secondary">
+            {backup === 'json' ? 'Preparo…' : 'Scarica JSON'}
+          </button>
+        </div>
+      </section>
 
       {/* Popup di modifica */}
       <Drawer open={drawer === 'dati'} onClose={chiudi} variant="center" closeOnBlankClick={false}

@@ -31,6 +31,8 @@ interface Props {
 interface DraftSoglia { soglia: number; peso: number }
 interface DraftAsset { portafoglioId: string; quotaPct: string; distribuzione: Distribuzione; soglie: DraftSoglia[] }
 
+const COLORI_ASSET = ['#1f4e79', '#2f855a', '#7c5cbf', '#b7791f', '#c05621', '#2c7a7b']
+
 const nf = (n: number, d = 0) => n.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d })
 const eur = (n: number) => `€${nf(n)}`
 const prz = (n: number) => `€${nf(n, 2)}`
@@ -241,6 +243,7 @@ export default function PianoAccumulo({
   const [savingConto, setSavingConto] = useState<string | null>(null)
   const [passo, setPasso] = useState<string>('asset')
   const [assetSel, setAssetSel] = useState<string | null>(null)
+  const [vista, setVista] = useState<string>('situazione')
   const [oraAgg, setOraAgg] = useState<Date | null>(null)
 
   // Regole globali (profilo)
@@ -478,17 +481,92 @@ export default function PianoAccumulo({
   const nScattate = calcoli.reduce((n, c) => n + c.piano.righe.filter(r => r.scattata).length, 0)
   const residua = Math.max(0, riservaTotale - impegnatoOra)
 
+  const coloreAsset = (id: string) => COLORI_ASSET[Math.max(0, drafts.findIndex(d => d.portafoglioId === id)) % COLORI_ASSET.length]
+
   function renderDettaglio(c: (typeof calcoli)[number]) {
     const id = c.d.portafoglioId
     const nome = c.asset.nome || c.asset.descrizione || c.asset.ticker
     const pnl = c.st.prezzoCarico > 0 ? (c.prezzo / c.st.prezzoCarico - 1) * 100 : 0
     const quota = quote.get(id) ?? 0
+    const colore = coloreAsset(id)
+    const quotaPctEff = riservaTotale > 0 ? (quota / riservaTotale) * 100 : 0
     return (
-                  <div className="rounded-xl bg-white ring-1 ring-surface-200 p-3 sm:p-4">
-<div className="flex items-baseline gap-2 mb-3"><p className="text-base font-semibold text-gray-900">{nome}</p><span className="text-xs text-gray-400">{c.asset.ticker}</span></div>
-                    <div className="grid xl:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] gap-5">
-                      {/* ── sinistra: inserimento guidato ── */}
-                      <div className="space-y-3">
+      <div className="rounded-2xl overflow-hidden bg-white" style={{ boxShadow: `0 0 0 2px ${colore}` }}>
+        <div className="px-4 py-3.5 text-white" style={{ background: colore }}>
+          <p className="text-[11px] uppercase tracking-wide text-white/75">{vista === 'modifica' ? 'Stai modificando' : 'Asset selezionato'}</p>
+          <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5 mt-0.5">
+            <p className="leading-tight"><span className="text-2xl font-bold num-display">{c.asset.ticker}</span><span className="ml-2 text-sm text-white/85">{nome}</span></p>
+            <div className="flex flex-wrap gap-1.5 text-[11px] font-medium">
+              <span className="rounded-full bg-white/20 px-2.5 py-0.5">Quota {eur(quota)} ({nf(quotaPctEff, 0)}%)</span>
+              {c.haPrezzo && <span className="rounded-full bg-white/20 px-2.5 py-0.5">−{nf(c.ribasso * 100, 1)}% dal massimo</span>}
+            </div>
+          </div>
+        </div>
+        <div className="p-3 sm:p-4 space-y-4">
+          <LiquidTabs value={vista} onChange={setVista} items={[
+            { key: 'situazione', label: 'Situazione', sub: 'prezzo, soglie e importi' },
+            { key: 'modifica', label: 'Modifica', sub: 'soglie, quota e pesi' },
+          ]} />
+          <LiquidPanel k={`${id}-${vista}`}>
+            {vista === 'situazione' ? (
+              <div className="space-y-4">
+                      <div className="space-y-4 min-w-0">
+                        <div className="grid grid-cols-3 gap-2 text-center">
+                          {[
+                            { l: 'Prezzo', v: c.haPrezzo ? prz(c.prezzo) : '–' },
+                            { l: 'PMC', v: prz(c.st.prezzoCarico), s: c.haPrezzo ? `${pnl >= 0 ? '+' : '−'}${nf(Math.abs(pnl), 1)}%` : undefined, rosso: pnl < 0 },
+                            { l: 'Dal massimo', v: c.haPrezzo ? `−${nf(c.ribasso * 100, 1)}%` : '–' },
+                          ].map(k => (
+                            <div key={k.l} className="rounded-lg bg-surface-50 ring-1 ring-surface-200 py-2">
+                              <p className="text-[11px] text-gray-400">{k.l}</p>
+                              <p className="text-sm font-semibold text-gray-800 tabular-nums">{k.v}</p>
+                              {k.s && <p className={`text-[11px] tabular-nums ${k.rosso ? 'text-red-600' : 'text-brand-700'}`}>{k.s}</p>}
+                            </div>
+                          ))}
+                        </div>
+                        {!c.haPrezzo && <p className="text-xs text-amber-700">Prezzi non caricati: premi &quot;Aggiorna prezzi&quot; in alto.</p>}
+
+                        {c.piano.righe.length > 0 && (
+                          <>
+                            <div className="grid sm:grid-cols-2 gap-4">
+                              <div>
+                                <p className="text-xs text-gray-500">Dove sei rispetto alle soglie</p>
+                                <ScalaSoglie righe={c.piano.righe} ribasso={c.ribasso} haPrezzo={c.haPrezzo} />
+                              </div>
+                              <div>
+                                <p className="text-xs text-gray-500 mb-1.5">Come si usa la quota</p>
+                                <BarraCapitale piano={c.piano} />
+                              </div>
+                            </div>
+                            <div>
+                              <p className="text-xs font-medium text-gray-600 mb-1.5">Importi consigliati <span className="font-normal text-gray-400">· tocca una riga per il calcolo</span></p>
+                              <TabellaTranche piano={c.piano} config={config} />
+                              {(() => {
+                                const av = savedTranche
+                                  .filter(t => t.portafoglio_id === id && (t.attivazioni ?? 0) > 0)
+                                  .sort((x, y) => x.soglia_pct - y.soglia_pct)
+                                if (av.length === 0) return null
+                                return (
+                                  <p className="mt-2 text-xs text-gray-500 leading-snug">
+                                    <span className="font-medium text-gray-600">Avvisi già inviati:</span>{' '}
+                                    {av.map(t => `−${nf(Number(t.soglia_pct))}%: ${t.attivazioni}× (ultimo ${fmtData(t.ultima_notifica_at) ?? '–'})`).join(' · ')}
+                                  </p>
+                                )
+                              })()}
+                              <p className="text-[11px] text-gray-400 leading-snug mt-2">Le soglie in attesa usano il prezzo che avrebbe l&apos;asset in quel punto, ipotizzando di aver comprato le tranche precedenti.</p>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                {onSimula && c.piano.importoOra > 0 && (
+                  <div className="flex justify-end">
+                    <button onClick={() => onSimula(id, c.piano.importoOra)} className="text-xs font-medium text-brand-700 hover:underline">Simula l&apos;acquisto di adesso →</button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                      <div className="grid lg:grid-cols-2 gap-3 items-start">
                         <Blocco lettera="A" titolo="Soglie di ribasso dal massimo" sub="A quali ribassi vuoi comprare? Ogni soglia è un acquisto.">
                           <div className="flex flex-wrap items-center gap-1.5">
                             {c.d.soglie.map((s, i) => (
@@ -544,68 +622,17 @@ export default function PianoAccumulo({
                           </div>
                         </Blocco>
                       </div>
-
-                      {/* ── destra: KPI e dettaglio ── */}
-                      <div className="space-y-4 min-w-0">
-                        <div className="grid grid-cols-3 gap-2 text-center">
-                          {[
-                            { l: 'Prezzo', v: c.haPrezzo ? prz(c.prezzo) : '–' },
-                            { l: 'PMC', v: prz(c.st.prezzoCarico), s: c.haPrezzo ? `${pnl >= 0 ? '+' : '−'}${nf(Math.abs(pnl), 1)}%` : undefined, rosso: pnl < 0 },
-                            { l: 'Dal massimo', v: c.haPrezzo ? `−${nf(c.ribasso * 100, 1)}%` : '–' },
-                          ].map(k => (
-                            <div key={k.l} className="rounded-lg bg-surface-50 ring-1 ring-surface-200 py-2">
-                              <p className="text-[11px] text-gray-400">{k.l}</p>
-                              <p className="text-sm font-semibold text-gray-800 tabular-nums">{k.v}</p>
-                              {k.s && <p className={`text-[11px] tabular-nums ${k.rosso ? 'text-red-600' : 'text-brand-700'}`}>{k.s}</p>}
-                            </div>
-                          ))}
-                        </div>
-                        {!c.haPrezzo && <p className="text-xs text-amber-700">Prezzi non caricati: premi &quot;Aggiorna prezzi&quot; in alto.</p>}
-
-                        {c.piano.righe.length > 0 && (
-                          <>
-                            <div className="grid sm:grid-cols-2 gap-4">
-                              <div>
-                                <p className="text-xs text-gray-500">Dove sei rispetto alle soglie</p>
-                                <ScalaSoglie righe={c.piano.righe} ribasso={c.ribasso} haPrezzo={c.haPrezzo} />
-                              </div>
-                              <div>
-                                <p className="text-xs text-gray-500 mb-1.5">Come si usa la quota</p>
-                                <BarraCapitale piano={c.piano} />
-                              </div>
-                            </div>
-                            <div>
-                              <p className="text-xs font-medium text-gray-600 mb-1.5">Importi consigliati <span className="font-normal text-gray-400">· tocca una riga per il calcolo</span></p>
-                              <TabellaTranche piano={c.piano} config={config} />
-                              {(() => {
-                                const av = savedTranche
-                                  .filter(t => t.portafoglio_id === id && (t.attivazioni ?? 0) > 0)
-                                  .sort((x, y) => x.soglia_pct - y.soglia_pct)
-                                if (av.length === 0) return null
-                                return (
-                                  <p className="mt-2 text-xs text-gray-500 leading-snug">
-                                    <span className="font-medium text-gray-600">Avvisi già inviati:</span>{' '}
-                                    {av.map(t => `−${nf(Number(t.soglia_pct))}%: ${t.attivazioni}× (ultimo ${fmtData(t.ultima_notifica_at) ?? '–'})`).join(' · ')}
-                                  </p>
-                                )
-                              })()}
-                              <p className="text-[11px] text-gray-400 leading-snug mt-2">Le soglie in attesa usano il prezzo che avrebbe l&apos;asset in quel punto, ipotizzando di aver comprato le tranche precedenti.</p>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-surface-100">
-                      <button onClick={() => setDrafts(p => p.filter(x => x.portafoglioId !== id))}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 hover:border-red-300 transition-colors">
-                        🗑 Rimuovi dal piano
-                      </button>
-                      {onSimula && c.piano.importoOra > 0 && (
-                        <button onClick={() => onSimula(id, c.piano.importoOra)} className="text-xs font-medium text-brand-700 hover:underline">Simula l&apos;acquisto di adesso →</button>
-                      )}
-                    </div>
-                  </div>
+                <div className="flex justify-end pt-3 border-t border-surface-100">
+                  <button onClick={() => setDrafts(p => p.filter(x => x.portafoglioId !== id))}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 hover:border-red-300 transition-colors">
+                    🗑 Rimuovi dal piano
+                  </button>
+                </div>
+              </div>
+            )}
+          </LiquidPanel>
+        </div>
+      </div>
     )
   }
 
@@ -663,9 +690,9 @@ export default function PianoAccumulo({
           </div>
           {riservaTotale > 0 && calcoli.length > 0 && (
             <div className="mt-2.5 flex h-2 rounded-full overflow-hidden bg-surface-100" role="img" aria-label="Riserva impegnata per asset">
-              {calcoli.map((c, i) => (
+              {calcoli.map(c => (
                 <div key={c.d.portafoglioId} className="h-full transition-all duration-500" title={`${c.asset.ticker}: ${eur(c.piano.importoOra)}`}
-                  style={{ width: `${Math.min(100, (c.piano.importoOra / riservaTotale) * 100)}%`, background: ['#1f4e79', '#2f855a', '#7c5cbf', '#b7791f', '#c05621', '#2c7a7b'][i % 6] }} />
+                  style={{ width: `${Math.min(100, (c.piano.importoOra / riservaTotale) * 100)}%`, background: coloreAsset(c.d.portafoglioId) }} />
               ))}
             </div>
           )}
@@ -737,10 +764,11 @@ export default function PianoAccumulo({
                 const quotaPctEff = riservaTotale > 0 ? (quota / riservaTotale) * 100 : 0
                 return (
                   <button key={id} onClick={() => setAssetSel(id)} aria-pressed={sel}
-                    className={`w-full text-left rounded-xl p-3 transition-all ${sel ? 'ring-2 ring-accent2-600 bg-accent2-50/60' : ora ? 'ring-1 ring-brand-200 bg-brand-50/40 hover:bg-brand-50' : 'ring-1 ring-surface-200 bg-white hover:bg-surface-50'}`}>
+                    style={sel ? { boxShadow: `0 0 0 2px ${coloreAsset(id)}`, background: `${coloreAsset(id)}14` } : undefined}
+                    className={`w-full text-left rounded-xl p-3 transition-all ${sel ? '' : ora ? 'ring-1 ring-brand-200 bg-brand-50/40 hover:bg-brand-50' : 'ring-1 ring-surface-200 bg-white hover:bg-surface-50'}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-gray-900 leading-tight">{c.asset.ticker}</p>
+                        <p className="text-sm font-semibold text-gray-900 leading-tight"><span aria-hidden className="inline-block w-2.5 h-2.5 rounded-full mr-1.5 align-baseline" style={{ background: coloreAsset(id) }} />{c.asset.ticker}</p>
                         <p className="text-[11px] text-gray-400 truncate">{c.asset.nome || c.asset.descrizione}</p>
                       </div>
                       {ora
@@ -762,7 +790,7 @@ export default function PianoAccumulo({
                   <option value="">Aggiungi un asset al piano…</option>
                   {candidati.map(a => <option key={a.id} value={a.id}>{a.nome || a.descrizione || a.ticker} ({a.ticker})</option>)}
                 </select>
-                <button disabled={!aggiungi} onClick={() => { setDrafts(p => [...p, nuovaDraft(aggiungi)]); setAssetSel(aggiungi); setAggiungi('') }} className="btn-secondary !py-1.5 !px-3 text-xs w-full disabled:opacity-40">
+                <button disabled={!aggiungi} onClick={() => { setDrafts(p => [...p, nuovaDraft(aggiungi)]); setAssetSel(aggiungi); setVista('modifica'); setAggiungi('') }} className="btn-secondary !py-1.5 !px-3 text-xs w-full disabled:opacity-40">
                   + Aggiungi
                 </button>
                 <p className="text-[11px] text-gray-400 leading-snug">Parte con soglie −5/−10/−15/−20% e pesi crescenti: modificali come preferisci.</p>

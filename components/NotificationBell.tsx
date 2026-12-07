@@ -5,12 +5,14 @@ import { createClient } from '@/lib/supabase'
 import { Notifica } from '@/types'
 import Link from 'next/link'
 import { IconBell, IconMail, IconArrowRight } from '@/components/ui/Icons'
+import { calcolaSaluteDati, type ProblemaDati } from '@/lib/saluteDati'
 
 export default function NotificationBell() {
   const supabase = createClient()
   const [notifiche, setNotifiche] = useState<Notifica[]>([])
   const [open, setOpen] = useState(false)
   const [hasUnread, setHasUnread] = useState(false)
+  const [problemi, setProblemi] = useState<ProblemaDati[]>([])
   const [pos, setPos] = useState({ top: 0, left: 0, right: 0 })
   const btnRef = useRef<HTMLButtonElement>(null)
   const [mounted, setMounted] = useState(false)
@@ -29,6 +31,15 @@ export default function NotificationBell() {
     const list = (data as Notifica[]) ?? []
     setNotifiche(list)
     setHasUnread(list.some(n => !n.letta))
+
+    // Salute dei dati: calcolata al volo, non genera notifiche né email
+    const [{ data: pf }, { data: liq }] = await Promise.all([
+      supabase.from('portafoglio')
+        .select('ticker, nome, asset, quantita, quantita_attuale, conto, ultimo_aggiornamento_at')
+        .eq('user_id', user.id),
+      supabase.from('liquidita').select('anno, mese, conto').eq('user_id', user.id),
+    ])
+    setProblemi(calcolaSaluteDati(pf ?? [], liq ?? []))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -78,6 +89,22 @@ export default function NotificationBell() {
           <p className="text-sm font-semibold text-gray-900">Notifiche</p>
           <p className="text-xs text-gray-400">Ultime {notifiche.length} (max 20)</p>
         </div>
+        {problemi.length > 0 && (
+          <div className="px-4 py-3 border-b border-amber-100 bg-amber-50/60">
+            <p className="text-[11px] font-semibold text-amber-800 uppercase tracking-wide mb-2">Salute dei dati</p>
+            <ul className="space-y-2.5">
+              {problemi.map(p => (
+                <li key={p.id}>
+                  <p className="text-xs font-medium text-gray-800">{p.titolo}</p>
+                  <p className="text-[11px] text-gray-600">{p.dettaglio}</p>
+                  <Link href={p.href} onClick={() => setOpen(false)} className="inline-flex items-center gap-1 mt-1 text-[11px] font-medium text-brand-700 hover:underline">
+                    {p.azione} <IconArrowRight size={12} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {notifiche.length === 0 ? (
           <p className="text-xs text-gray-400 px-4 py-6 text-center">Nessuna notifica</p>
         ) : (
@@ -115,8 +142,10 @@ export default function NotificationBell() {
         className="relative h-9 w-9 flex items-center justify-center rounded-lg border border-surface-200 text-gray-600 hover:bg-surface-50 transition-colors"
       >
         <IconBell size={18} />
-        {hasUnread && (
+        {hasUnread ? (
           <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-white" />
+        ) : problemi.length > 0 && (
+          <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-white" />
         )}
       </button>
 

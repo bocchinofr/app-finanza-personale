@@ -11,7 +11,6 @@ import { HeatmapCell } from '@/components/charts/HeatmapCell'
 import KpiCard from '@/components/ui/KpiCard'
 import Drawer from '@/components/ui/Drawer'
 import AvvisoPrezzi from '@/components/ui/AvvisoPrezzi'
-import RendimentoReale from '@/components/portfolio/RendimentoReale'
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts'
 import type { Gestione } from './useGestione'
 import { MESI_LABEL, CLASSE_LABEL, CLASSE_COLOR, fmtK, HEAT_COLORS, interpolateColor } from './useGestione'
@@ -37,9 +36,55 @@ const ANAG_TH = 'py-2 px-2 text-[10px] font-semibold uppercase tracking-wide tex
 export default function PortafoglioTab({ g }: { g: Gestione }) {
   const { setTab, movimenti, liquidita, portafoglio, portafoglioRighe, assetDettaglio, setAssetDettaglio, anno, prezziAttuali, loadingPrezzi, erroreQuote, savingSnapshot, snapshotSalvato, portafoglioStorico, soglie, profilo, showSoglieForm, setShowSoglieForm, globalSogliaMax, setGlobalSogliaMax, globalSogliaMese, setGlobalSogliaMese, draftSoglie, setDraftSoglie, savingSoglie, setSimPrefill, bannerDismissed, setBannerDismissed, bannerChiusuraDismissed, setBannerChiusuraDismissed, idPiano, showStorico, setShowStorico, pannello, setPannello, setAlertInVista, alertNuovo, assetValori, allocazioneClasse, pesoAsset, expandedAssetRow, setExpandedAssetRow, storicoNomeEsteso, setStoricoNomeEsteso, loadData, fetchPrezziAttuali, meseDaRegistrare, salvaSnapshotFineMese, applicaSoglieATutti, saveSoglie, assetClasses, valoreCaricoTotale, valoreAttualeTotale, plusminus, movimentiDaRiconciliare, usaValoreMonetario, piePortafoglio } = g
 
+  const TITOLI = {
+    piano: { t: 'Piano di accumulo', s: 'Riserva, asset e tranche per accumulare sui ribassi' },
+    alert: { t: 'Dettaglio alert', s: "Budget, asset e allocazione dell'ultimo alert scattato" },
+  } as const
+
   return (
     <>
-        <div className="flex flex-col gap-4">
+      {/* Modalità focus: quando un pannello è aperto, il resto della pagina sparisce */}
+      {pannello && (
+        <div className="flex flex-col gap-4 panel-in">
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-accent2-700 text-white px-4 py-3 shadow-md">
+            <button type="button" onClick={() => setPannello(null)} className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-3 py-1.5 text-xs font-semibold transition-colors">
+              <span aria-hidden>←</span> Portafoglio
+            </button>
+            <div className="min-w-0 flex-1 text-center">
+              <p className="num-display text-sm sm:text-base font-semibold truncate">{TITOLI[pannello].t}</p>
+              <p className="hidden sm:block text-xs text-white/75 truncate">{TITOLI[pannello].s}</p>
+            </div>
+            <button type="button" onClick={() => setPannello(null)} aria-label="Chiudi" className="shrink-0 w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-sm leading-none transition-colors">✕</button>
+          </div>
+          <div className="rounded-2xl bg-accent2-50/50 ring-1 ring-accent2-100 p-2.5 sm:p-4">
+              {pannello === 'piano' && (
+                <div>
+                <PianoAccumulo
+                  portafoglio={portafoglio}
+                  liquidita={liquidita}
+                  prezziAttuali={prezziAttuali}
+                  behaviorLabel={profilo?.behavior_label ?? null}
+                  pmcMaxAumento={profilo?.pmc_max_aumento_pct ?? null}
+                  bonusSottoPmc={profilo?.accumulo_bonus_pmc ?? null}
+                  moltMax={profilo?.accumulo_molt_max ?? null}
+                  onSaved={loadData}
+                  onSimula={(assetId, importo) => { setSimPrefill({ nonce: Date.now(), strumentoId: assetId, importo }); setTab('analisi') }}
+                  onAggiornaPrezzi={fetchPrezziAttuali}
+                  loadingPrezzi={loadingPrezzi}
+                />
+                </div>
+              )}
+              {pannello === 'alert' && (
+                <div>
+                  <AlertDettaglioSezione compatto onVisto={() => setAlertInVista(true)} />
+                </div>
+              )}
+
+          </div>
+        </div>
+      )}
+
+      <div className={pannello ? 'hidden' : 'flex flex-col gap-4'}>
           <AvvisoPrezzi
             erroreRete={erroreQuote}
             ticker={Object.keys(prezziAttuali).length > 0
@@ -149,8 +194,6 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                 )
               })()}
 
-              <RendimentoReale portafoglio={portafoglio} prezziAttuali={prezziAttuali} />
-
               {/* Pannelli (uno alla volta): Piano di accumulo e Dettaglio alert */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {([
@@ -180,29 +223,6 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                   )
                 })}
               </div>
-              {pannello === 'piano' && (
-                <div className="panel-in">
-                <PianoAccumulo
-                  portafoglio={portafoglio}
-                  liquidita={liquidita}
-                  prezziAttuali={prezziAttuali}
-                  behaviorLabel={profilo?.behavior_label ?? null}
-                  pmcMaxAumento={profilo?.pmc_max_aumento_pct ?? null}
-                  bonusSottoPmc={profilo?.accumulo_bonus_pmc ?? null}
-                  moltMax={profilo?.accumulo_molt_max ?? null}
-                  onSaved={loadData}
-                  onSimula={(assetId, importo) => { setSimPrefill({ nonce: Date.now(), strumentoId: assetId, importo }); setTab('analisi') }}
-                  onAggiornaPrezzi={fetchPrezziAttuali}
-                  loadingPrezzi={loadingPrezzi}
-                />
-                </div>
-              )}
-              {pannello === 'alert' && (
-                <div className="panel-in">
-                  <AlertDettaglioSezione compatto onVisto={() => setAlertInVista(true)} />
-                </div>
-              )}
-
               {/* Banner: asset con data acquisto più avanti dei dati mensili caricati.
                   Non è un errore — il capitale investito si aggiornerà da solo appena
                   liquidità/movimenti raggiungono quel mese. */}

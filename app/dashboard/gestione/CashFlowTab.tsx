@@ -5,6 +5,7 @@ import KpiCard from '@/components/ui/KpiCard'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts'
 import type { Gestione } from './useGestione'
+import CashFlowMobile from './CashFlowMobile'
 import { MESI_LABEL, fmtK, BAR_COLORS, HEAT_COLORS, interpolateColor } from './useGestione'
 
 function fmtShort(n: number) {
@@ -423,8 +424,10 @@ export default function CashFlowTab({ g }: { g: Gestione }) {
             />
           </div>
 
-          {/* Tabella mensile a tutta larghezza: Riepilogo | Per categoria */}
-          <div className="card p-0 overflow-hidden">
+          <CashFlowMobile g={g} />
+
+          {/* Tabella mensile (da tablet in su): Riepilogo | Per categoria */}
+          <div className="card p-0 overflow-hidden max-sm:hidden">
             <div className="px-4 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="num-display text-sm font-semibold text-gray-900">Cash flow mensile</p>

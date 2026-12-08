@@ -1,6 +1,6 @@
 'use client'
+import LiquidTabs, { LiquidPanel } from '@/components/ui/LiquidTabs'
 import { useState } from 'react'
-import KpiCard from '@/components/ui/KpiCard'
 import Drawer from '@/components/ui/Drawer'
 import { avvisoImportoTesto, type DettaglioAlert, type DettaglioAsset, type Alloc } from '@/lib/alertDettaglio'
 
@@ -219,48 +219,34 @@ export default function AlertDettaglioCard({ dettaglio }: { dettaglio: Dettaglio
   const totImporto = inAccumulo.reduce((s, a) => s + (a.importo ?? 0), 0)
   const daVerificare = d.asset.filter(a => a.avviso && a.importo != null).length
   const b = d.budget
-  const usatoPct = b && b.riserva > 0 ? Math.min((b.usato / b.riserva) * 100, 100) : 0
-  const pill = (txt: string, cls: string) => <span className={`inline-flex rounded-full text-[11px] font-semibold px-2 py-0.5 ${cls}`}>{txt}</span>
+  const [vista, setVista] = useState('asset')
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 items-start">
-        {b && (
-          <KpiCard variant="compact" label="Budget residuo" color="#4a6fa1" delta={null} value={eur(b.residuo)}
-            badge={pill(`${nf(usatoPct, 0)}% della riserva impegnato`, 'bg-blue-50 text-blue-700')}
-            minis={[{ label: 'Riserva', value: eur(b.riserva) }]} />
-        )}
-        <KpiCard variant="compact" label="Da investire ora" color="#3f6b4f" tone="positive" delta={null} value={eur(totImporto)}
-          badge={pill(`${inAccumulo.length} asset in accumulo`, 'bg-green-50 text-green-700')} />
-        <KpiCard variant="compact" label="Asset analizzati" color="#6b7280" delta={null} value={String(d.asset.length)}
-          badge={pill(`${d.asset.length - inAccumulo.length} senza accumulo`, 'bg-surface-100 text-gray-600')} />
-        <KpiCard variant="compact" label="Da verificare" color={daVerificare > 0 ? '#d97706' : '#9ca3af'}
-          tone={daVerificare > 0 ? 'warning' : 'neutral'} delta={null} value={String(daVerificare)}
-          badge={pill(daVerificare > 0 ? 'Tocca ⚠ nella tabella' : 'Nessun avviso', daVerificare > 0 ? 'bg-amber-50 text-amber-700' : 'bg-surface-100 text-gray-600')} />
+      <div className="rounded-2xl bg-white px-5 py-4 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          {[
+            { l: 'Da investire ora', v: eur(totImporto), c: 'text-brand-700' },
+            ...(b ? [{ l: 'Capitale di accumulo', v: eur(b.riserva), c: 'text-gray-900' }, { l: 'Residuo', v: eur(b.residuo), c: 'text-gray-900' }] : []),
+            { l: 'Asset in accumulo', v: `${inAccumulo.length} di ${d.asset.length}`, c: 'text-gray-900' },
+          ].map(k => (
+            <div key={k.l}><p className="text-xs text-gray-500">{k.l}</p><p className={`num-display tabular-nums text-2xl font-bold ${k.c}`}>{k.v}</p></div>
+          ))}
+        </div>
+        {d.finanziamento && <p className="text-xs text-gray-500">Fondi in proporzione: {eur(d.finanziamento.daLiquidita)} da liquidità, {eur(d.finanziamento.daAssetSvincolati)} da asset svincolati.</p>}
+        {daVerificare > 0 && <p className="text-xs text-amber-700">{daVerificare} da verificare: tocca ⚠ nella vista Asset.</p>}
       </div>
 
-      {d.finanziamento && (
-        <div className="rounded-xl bg-surface-50 ring-1 ring-surface-200 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-1.5">
-          <p className="text-sm font-semibold text-gray-800">Fondi prelevati dalla riserva <span className="font-normal text-gray-400">· in proporzione</span></p>
-          <p className="text-sm text-gray-700 flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-brand-600" />
-            <span className="font-bold tabular-nums text-gray-900">{eur(d.finanziamento.daLiquidita)}</span> da liquidità
-          </p>
-          <p className="text-sm text-gray-700 flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-accent2-500" />
-            <span className="font-bold tabular-nums text-gray-900">{eur(d.finanziamento.daAssetSvincolati)}</span> da asset svincolati
-          </p>
-        </div>
-      )}
-
-      <TabellaAsset asset={d.asset} onAvviso={setAvvisoAperto} />
-
-      {(d.allocazione || d.holdings) && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-          {d.allocazione && <CardAllocazione d={d} />}
-          {d.holdings && <CardHolding key={d.generatoAt} d={d} />}
-        </div>
-      )}
+      <LiquidTabs value={vista} onChange={setVista} className="sm:max-w-md" items={[
+        { key: 'asset', label: 'Asset' },
+        ...(d.allocazione ? [{ key: 'alloc', label: 'Allocazione' }] : []),
+        ...(d.holdings ? [{ key: 'holding', label: 'Holding' }] : []),
+      ]} />
+      <LiquidPanel k={vista}>
+        {vista === 'asset' && <TabellaAsset asset={d.asset} onAvviso={setAvvisoAperto} />}
+        {vista === 'alloc' && d.allocazione && <CardAllocazione d={d} />}
+        {vista === 'holding' && d.holdings && <CardHolding key={d.generatoAt} d={d} />}
+      </LiquidPanel>
 
       <PopupAvviso asset={avvisoAperto} onClose={() => setAvvisoAperto(null)} />
     </div>

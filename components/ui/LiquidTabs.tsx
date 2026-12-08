@@ -18,7 +18,7 @@ export interface LiquidTabItem {
 
 const CSS = `
 @keyframes liquidIn { from { opacity: 0; filter: blur(5px); transform: translateY(8px) } to { opacity: 1; filter: blur(0); transform: none } }
-.liquid-in { animation: liquidIn .38s cubic-bezier(.2,.8,.2,1) both }
+.liquid-in { animation: liquidIn .38s cubic-bezier(.2,.8,.2,1) backwards }
 .liquid-pill { transition-property: left, right; transition-timing-function: cubic-bezier(.3,1.25,.5,1) }
 @media (prefers-reduced-motion: reduce) { .liquid-in { animation: none } .liquid-pill { transition: none !important } }
 `

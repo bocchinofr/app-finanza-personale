@@ -1,11 +1,11 @@
 // app/dashboard/gestione/MovimentiTab.tsx
 // Tab "Movimenti conto": filtri, ordinamento, tabella e dettaglio movimento.
 'use client'
+import { useState } from 'react'
 import { MESI } from '@/types'
 import KpiCard from '@/components/ui/KpiCard'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import Drawer from '@/components/ui/Drawer'
-import { IconSliders, IconClose } from '@/components/ui/Icons'
 import type { Gestione } from './useGestione'
 import { MESI_LABEL, fmtK, FiltroKey, SortKey, SortDir } from './useGestione'
 
@@ -13,47 +13,60 @@ function fmt(n: number) {
   return n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-function FiltroGruppo({ titolo, opzioni, selezionati, escludi, onToggle, onModo, onReset }: {
+function FiltroMenu({ titolo, opzioni, selezionati, escludi, aperto, onApri, onToggle, onModo, onReset }: {
   titolo: string
   opzioni: { value: string; label: string }[]
   selezionati: string[]
   escludi: boolean
+  aperto: boolean
+  onApri: (v: boolean) => void
   onToggle: (v: string) => void
   onModo: (escludi: boolean) => void
   onReset: () => void
 }) {
+  const n = selezionati.length
+  const sintesi = n === 0 ? titolo
+    : `${escludi ? 'Senza ' : ''}${n === 1 ? opzioni.find(o => o.value === selezionati[0])?.label : `${titolo} (${n})`}`
   return (
-    <div>
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-          {titolo}{selezionati.length > 0 && <span className="ml-1.5 normal-case text-gray-400">({selezionati.length})</span>}
-        </p>
-        <div className="flex items-center gap-2">
-          {selezionati.length > 0 && (
-            <button type="button" onClick={onReset} className="text-[11px] font-medium text-gray-400 hover:text-gray-700">Deseleziona</button>
-          )}
-          <SegmentedControl
-            ariaLabel={`Modalità filtro ${titolo}`} value={escludi ? 'escludi' : 'includi'}
-            onChange={v => onModo(v === 'escludi')}
-            options={[{ value: 'includi', label: 'Includi' }, { value: 'escludi', label: 'Escludi' }]}
-          />
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {opzioni.map(o => {
-          const on = selezionati.includes(o.value)
-          return (
-            <button key={o.value} type="button" onClick={() => onToggle(o.value)} aria-pressed={on}
-              className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
-                on
-                  ? escludi ? 'bg-red-50 border-red-200 text-red-700 line-through decoration-red-300' : 'bg-brand-50 border-brand-200 text-brand-700'
-                  : 'bg-white border-surface-200 text-gray-600 hover:bg-surface-50'
-              }`}>
-              {o.label}
-            </button>
-          )
-        })}
-      </div>
+    <div className="relative min-w-0">
+      <button type="button" onClick={() => onApri(!aperto)} aria-expanded={aperto}
+        className={`w-full sm:w-auto sm:max-w-[200px] inline-flex items-center justify-between gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium ${
+          n === 0 ? 'bg-white border-surface-200 text-gray-700'
+          : escludi ? 'bg-red-50 border-red-200 text-red-700' : 'bg-brand-50 border-brand-200 text-brand-700'}`}>
+        <span className="truncate">{sintesi}</span><span aria-hidden>▾</span>
+      </button>
+      {aperto && (
+        <>
+          <div className="fixed inset-0 z-40 max-sm:bg-black/30" onClick={() => onApri(false)} />
+          <div className="z-50 flex flex-col bg-white border border-surface-200 shadow-xl panel-in
+                          max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[75dvh] max-sm:rounded-t-2xl
+                          sm:absolute sm:left-0 sm:top-full sm:mt-2 sm:w-64 sm:max-h-[60vh] sm:rounded-xl">
+            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-surface-100">
+              <p className="text-sm font-semibold text-gray-900">{titolo}</p>
+              <SegmentedControl
+                ariaLabel={`Modalità filtro ${titolo}`} value={escludi ? 'escludi' : 'includi'}
+                onChange={v => onModo(v === 'escludi')}
+                options={[{ value: 'includi', label: 'Includi' }, { value: 'escludi', label: 'Escludi' }]}
+              />
+            </div>
+            <ul className="overflow-y-auto py-1">
+              {opzioni.map(o => (
+                <li key={o.value}>
+                  <label className="flex items-center gap-3 px-4 py-2 max-sm:py-3 text-sm text-gray-700 cursor-pointer hover:bg-surface-50">
+                    <input type="checkbox" className="h-4 w-4 shrink-0 accent-brand-600"
+                      checked={selezionati.includes(o.value)} onChange={() => onToggle(o.value)} />
+                    {o.label}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className="flex items-center justify-between px-4 py-3 border-t border-surface-100">
+              <button type="button" onClick={onReset} disabled={n === 0} className="text-xs font-medium text-brand-700 disabled:text-gray-300">Deseleziona</button>
+              <button type="button" onClick={() => onApri(false)} className="btn-primary px-4 py-1.5 text-xs">Fatto</button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   )
 }
@@ -67,13 +80,14 @@ function SortIcon({ active, dir }: { active: boolean; dir: SortDir }) {
 }
 
 export default function MovimentiTab({ g }: { g: Gestione }) {
-  const { anno, filtri, setFiltri, escludi, setEscludi, filterType, setFilterType, search, setSearch, page, setPage, showFiltri, setShowFiltri, selectedMov, setSelectedMov, sortKey, sortDir, toggleSort, componenti, toggleFiltro, azzeraFiltri, filtered, sorted, totalPages, pageData, totalIn, totalOut, saldo, cats, filtriAttivi, qualcosaDaAzzerare, flussiPct, entratePerComponente, uscitePerComponente, ultimaLiquidita } = g
+  const [menu, setMenu] = useState<FiltroKey | null>(null)
+  const { anno, filtri, setFiltri, escludi, setEscludi, filterType, setFilterType, search, setSearch, page, setPage, selectedMov, setSelectedMov, sortKey, sortDir, toggleSort, componenti, toggleFiltro, azzeraFiltri, filtered, sorted, totalPages, pageData, totalIn, totalOut, saldo, cats, qualcosaDaAzzerare, flussiPct, entratePerComponente, uscitePerComponente, ultimaLiquidita } = g
 
   return (
     <>
-        <div className="flex flex-col gap-4 xl:h-[calc(100dvh-160px)]">
+        <div className="flex flex-col gap-4 xl:h-[calc(100dvh-180px)]">
           {/* KPI: seguono i filtri attivi */}
-          <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-2 sm:gap-4 grid-cols-2 xl:grid-cols-4">
             <KpiCard
               variant="compact" label="Entrate" color="#3f6b4f" tone="positive" delta={null}
               value={`€ ${fmt(totalIn)}`}
@@ -108,64 +122,23 @@ export default function MovimentiTab({ g }: { g: Gestione }) {
               onChange={v => { setFilterType(v); setPage(1) }}
               options={[{ value: 'all', label: 'Tutti' }, { value: 'in', label: 'Entrate' }, { value: 'out', label: 'Uscite' }]}
             />
-            <div className="relative">
-              <button type="button" onClick={() => setShowFiltri(o => !o)}
-                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs">
-                <IconSliders size={14} /> Filtri
-                {filtriAttivi > 0 && <span className="rounded-full bg-brand-600 text-white text-[10px] font-semibold px-1.5 py-px">{filtriAttivi}</span>}
-              </button>
-              {showFiltri && (
-                <>
-                  <div className="fixed inset-0 z-40" onClick={() => setShowFiltri(false)} />
-                  <div className="z-50 card p-4 shadow-xl flex flex-col gap-4 panel-in overflow-y-auto
-                                  max-sm:fixed max-sm:inset-x-3 max-sm:top-28 max-sm:max-h-[70vh]
-                                  sm:absolute sm:left-0 sm:top-full sm:mt-2 sm:w-[420px] sm:max-h-[70vh]">
-                    <FiltroGruppo
-                      titolo="Categoria" opzioni={cats.map(c => ({ value: c, label: c }))}
-                      selezionati={filtri.cat} escludi={escludi.cat}
-                      onToggle={v => toggleFiltro('cat', v)}
-                      onModo={x => { setEscludi(e => ({ ...e, cat: x })); setPage(1) }}
-                      onReset={() => { setFiltri(f => ({ ...f, cat: [] })); setPage(1) }}
-                    />
-                    <FiltroGruppo
-                      titolo="Mese" opzioni={MESI.map(m => ({ value: m, label: MESI_LABEL[m] }))}
-                      selezionati={filtri.mese} escludi={escludi.mese}
-                      onToggle={v => toggleFiltro('mese', v)}
-                      onModo={x => { setEscludi(e => ({ ...e, mese: x })); setPage(1) }}
-                      onReset={() => { setFiltri(f => ({ ...f, mese: [] })); setPage(1) }}
-                    />
-                    {componenti.length > 0 && (
-                      <FiltroGruppo
-                        titolo="Conto" opzioni={componenti.map(c => ({ value: c, label: c }))}
-                        selezionati={filtri.conto} escludi={escludi.conto}
-                        onToggle={v => toggleFiltro('conto', v)}
-                        onModo={x => { setEscludi(e => ({ ...e, conto: x })); setPage(1) }}
-                        onReset={() => { setFiltri(f => ({ ...f, conto: [] })); setPage(1) }}
-                      />
-                    )}
-                    <div className="flex items-center justify-between pt-3 border-t border-surface-100">
-                      <button type="button" onClick={azzeraFiltri} disabled={!qualcosaDaAzzerare}
-                        className="text-xs font-medium text-brand-700 disabled:text-gray-300">Azzera filtri</button>
-                      <button type="button" onClick={() => setShowFiltri(false)} className="btn-primary px-3 py-1.5 text-xs">Fatto</button>
-                    </div>
-                  </div>
-                </>
-              )}
+            <div className="grid grid-cols-3 gap-2 w-full sm:flex sm:w-auto">
+              {([
+                { k: 'cat', titolo: 'Categoria', opzioni: cats.map(c => ({ value: c, label: c })) },
+                { k: 'mese', titolo: 'Mese', opzioni: MESI.map(m => ({ value: m as string, label: MESI_LABEL[m] })) },
+                { k: 'conto', titolo: 'Conto', opzioni: componenti.map(c => ({ value: c, label: c })) },
+              ] as { k: FiltroKey; titolo: string; opzioni: { value: string; label: string }[] }[])
+                .filter(f => f.opzioni.length > 0)
+                .map(({ k, titolo, opzioni }) => (
+                  <FiltroMenu key={k} titolo={titolo} opzioni={opzioni}
+                    selezionati={filtri[k]} escludi={escludi[k]}
+                    aperto={menu === k} onApri={v => setMenu(v ? k : null)}
+                    onToggle={v => toggleFiltro(k, v)}
+                    onModo={x => { setEscludi(e => ({ ...e, [k]: x })); setPage(1) }}
+                    onReset={() => { setFiltri(f => ({ ...f, [k]: [] })); setPage(1) }}
+                  />
+                ))}
             </div>
-            {/* Riepilogo dei filtri attivi: un chip per gruppo, si toglie con un clic */}
-            {(['cat', 'mese', 'conto'] as FiltroKey[]).filter(k => filtri[k].length > 0).map(k => {
-              const nome = k === 'cat' ? 'Categoria' : k === 'mese' ? 'Mese' : 'Conto'
-              const vals = filtri[k].map(v => k === 'mese' ? MESI_LABEL[v] : v).join(', ')
-              return (
-                <button key={k} type="button" onClick={() => { setFiltri(f => ({ ...f, [k]: [] })); setPage(1) }}
-                  className={`inline-flex items-center gap-1 max-w-[280px] rounded-full text-[11px] font-medium px-2 py-1 ${
-                    escludi[k] ? 'bg-red-50 text-red-700 hover:bg-red-100' : 'bg-brand-50 text-brand-700 hover:bg-brand-100'
-                  }`}>
-                  <span className="truncate">{nome}: {escludi[k] ? 'tutti tranne ' : ''}{vals}</span>
-                  <IconClose size={11} className="shrink-0" />
-                </button>
-              )
-            })}
             {qualcosaDaAzzerare && (
               <button type="button" onClick={azzeraFiltri} className="text-xs font-medium text-gray-500 hover:text-gray-800 underline underline-offset-2">Azzera filtri</button>
             )}

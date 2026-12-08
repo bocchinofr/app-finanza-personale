@@ -3,8 +3,9 @@
 // e mini box di dettaglio opzionali. Cliccabile se riceve onClick.
 'use client'
 
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
+import Drawer from './Drawer'
 import { IconArrowUp, IconArrowDown, IconChevronRight } from './Icons'
 
 export function fmtEuro(n: number) {
@@ -148,6 +149,7 @@ export default function KpiCard({
   minisInRow?: boolean
   className?: string
 }) {
+  const [dettagli, setDettagli] = useState(false)
   const chip = badge ?? <DeltaChip delta={delta} />
   const dot = <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
   const warn = footnote ? <div className="mt-2 text-[11px] text-amber-600 leading-snug">{footnote}</div> : null
@@ -155,6 +157,20 @@ export default function KpiCard({
     <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-brand-700 group-hover:underline whitespace-nowrap">
       {cta ?? 'Apri sezione'} <IconChevronRight size={12} />
     </span>
+  ) : null
+
+  // Smartphone: i dettagli non stanno nella card, si aprono in un popup.
+  // Il wrapper ferma gli eventi (anche del portal) prima che arrivino alla card cliccabile.
+  const mobileDetails = !href && minis && minis.length > 0 ? (
+    <div className="sm:hidden" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+      <button type="button" onClick={() => setDettagli(true)}
+        className="mt-1 -mb-1.5 min-h-[32px] inline-flex items-center gap-0.5 text-[12px] font-medium text-brand-700">
+        Dettagli <IconChevronRight size={12} />
+      </button>
+      <Drawer open={dettagli} onClose={() => setDettagli(false)} variant="center" title={label} subtitle={value}>
+        {minis.map(m => <MiniRow key={m.label} {...m} />)}
+      </Drawer>
+    </div>
   ) : null
 
   let body: ReactNode
@@ -187,41 +203,44 @@ export default function KpiCard({
   } else if (variant === 'compact') {
     body = (
       <>
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <p className="flex items-center gap-2 text-[13px] font-medium text-gray-600 min-w-0">{dot}<span className="truncate">{label}</span></p>
-          <div className="shrink-0">{chip}</div>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 max-sm:contents">
+          <p className="flex items-center gap-2 text-[13px] font-medium text-gray-600 min-w-0">{dot}<span className="truncate max-sm:whitespace-normal max-sm:leading-tight">{label}</span></p>
+          <div className="shrink-0 max-sm:order-2 max-sm:mt-2 max-sm:max-w-full max-sm:[&>*]:whitespace-normal">{chip}</div>
         </div>
-        <div className="mt-1.5 flex items-end justify-between gap-3">
-          <p className={`num-display text-2xl font-semibold leading-none ${TONE_TEXT[tone]}`}>{value}</p>
+        <div className="mt-1.5 flex items-end justify-between gap-3 max-sm:order-1 max-sm:flex-col max-sm:items-start max-sm:gap-1.5">
+          <p className={`num-display text-2xl max-sm:text-xl font-semibold leading-none ${TONE_TEXT[tone]}`}>{value}</p>
           {link}
         </div>
         {minis && minis.length > 0 && (
-          <div className="mt-2.5 pt-2 border-t border-surface-100 flex flex-wrap gap-x-5 gap-y-1">
+          <div className="mt-2.5 pt-2 border-t border-surface-100 hidden sm:flex flex-wrap gap-x-5 gap-y-1">
             {minis.map(m => <MiniInline key={m.label} {...m} />)}
           </div>
         )}
-        {warn}
+        {mobileDetails && <div className="max-sm:order-3">{mobileDetails}</div>}
+        {warn && <div className="max-sm:order-4">{warn}</div>}
       </>
     )
   } else {
     body = (
       <>
         <p className="flex items-center gap-2 text-[13px] font-medium text-gray-600">{dot}<span className="truncate">{label}</span></p>
-        <p className={`num-display text-2xl font-semibold leading-none mt-2.5 ${TONE_TEXT[tone]}`}>{value}</p>
+        <p className={`num-display text-2xl max-sm:text-xl font-semibold leading-none mt-2.5 ${TONE_TEXT[tone]}`}>{value}</p>
         <div className="mt-2.5">{chip}</div>
         {spark && <div className="mt-3"><Sparkline values={spark} color={color} /></div>}
         {minis && minis.length > 0 && (
-          <div className={`mt-2 border-t border-surface-100 ${minisInRow ? 'grid grid-cols-2 gap-x-4 [&>div]:border-b-0' : ''}`}>
+          <div className={`hidden sm:block mt-2 border-t border-surface-100 ${minisInRow ? 'sm:grid grid-cols-2 gap-x-4 [&>div]:border-b-0' : ''}`}>
             {minis.map(m => <MiniRow key={m.label} {...m} />)}
           </div>
         )}
+        {mobileDetails}
         {warn}
         {link && <p className="mt-3">{link}</p>}
       </>
     )
   }
 
-  const pad = variant === 'compact' ? '!p-4 h-full' : ''
+  const pad = variant === 'compact' ? '!p-4 max-sm:!p-3 h-full min-w-0 max-sm:flex max-sm:flex-col'
+    : variant === 'default' ? 'max-sm:!p-3 min-w-0' : 'max-sm:!p-4 min-w-0'
   if (href) {
     return (
       <Link href={href} className={`card group block text-left hover:border-brand-200 hover:shadow-sm transition-all ${pad} ${className}`}>

@@ -1,6 +1,7 @@
 // app/dashboard/gestione/PortafoglioTab.tsx
 // Tab "Portafoglio": prezzi live, soglie, piano di accumulo, alert, storico.
 'use client'
+import { useState } from 'react'
 import { MESI, statoAttuale } from '@/types'
 import AssetDettaglioModal from '@/components/AssetDettaglioModal'
 import PianoAccumulo from '@/components/PianoAccumulo'
@@ -34,7 +35,20 @@ const HIGH_DEVIATION_SCALE_MAX = 30
 const ANAG_TH = 'py-2 px-2 text-[10px] font-semibold uppercase tracking-wide text-gray-400 bg-surface-50 border-b border-surface-200 leading-tight'
 
 export default function PortafoglioTab({ g }: { g: Gestione }) {
-  const { setTab, movimenti, liquidita, portafoglio, portafoglioRighe, assetDettaglio, setAssetDettaglio, anno, prezziAttuali, loadingPrezzi, erroreQuote, savingSnapshot, snapshotSalvato, portafoglioStorico, soglie, profilo, showSoglieForm, setShowSoglieForm, globalSogliaMax, setGlobalSogliaMax, globalSogliaMese, setGlobalSogliaMese, draftSoglie, setDraftSoglie, savingSoglie, setSimPrefill, bannerDismissed, setBannerDismissed, bannerChiusuraDismissed, setBannerChiusuraDismissed, idPiano, showStorico, setShowStorico, pannello, setPannello, setAlertInVista, alertNuovo, assetValori, allocazioneClasse, pesoAsset, expandedAssetRow, setExpandedAssetRow, storicoNomeEsteso, setStoricoNomeEsteso, loadData, fetchPrezziAttuali, meseDaRegistrare, salvaSnapshotFineMese, applicaSoglieATutti, saveSoglie, assetClasses, valoreCaricoTotale, valoreAttualeTotale, plusminus, movimentiDaRiconciliare, usaValoreMonetario, piePortafoglio } = g
+  const [schedaMobile, setSchedaMobile] = useState<number | null>(null)
+  const { setTab, movimenti, liquidita, portafoglio, portafoglioRighe, assetDettaglio, setAssetDettaglio, anno, prezziAttuali, loadingPrezzi, erroreQuote, savingSnapshot, snapshotSalvato, portafoglioStorico, soglie, profilo, showSoglieForm, setShowSoglieForm, globalSogliaMax, setGlobalSogliaMax, globalSogliaMese, setGlobalSogliaMese, draftSoglie, setDraftSoglie, savingSoglie, setSimPrefill, bannerDismissed, setBannerDismissed, bannerChiusuraDismissed, setBannerChiusuraDismissed, idPiano, showStorico, setShowStorico, pannello, setAlertInVista, assetValori, allocazioneClasse, pesoAsset, expandedAssetRow, setExpandedAssetRow, storicoNomeEsteso, setStoricoNomeEsteso, loadData, fetchPrezziAttuali, meseDaRegistrare, salvaSnapshotFineMese, applicaSoglieATutti, saveSoglie, assetClasses, valoreCaricoTotale, valoreAttualeTotale, plusminus, movimentiDaRiconciliare, usaValoreMonetario, piePortafoglio } = g
+
+  function riga(a: Gestione['portafoglio'][number]) {
+    const { quantita: qta, prezzoCarico } = statoAttuale(a)
+    const quote = a.ticker ? prezziAttuali[a.ticker] : undefined
+    const valCarico = prezzoCarico * qta
+    const valAtt = quote ? quote.price * qta : null
+    return {
+      qta, valCarico, valAtt, pm: valAtt != null ? valAtt - valCarico : null,
+      dalMax: quote?.changeFromHigh ?? null, mese: quote?.changeFromMonth ?? null,
+      inBreach: soglie.some(x => x.in_breach && x.portafoglio_id === a.id),
+    }
+  }
 
   return (
     <>
@@ -42,12 +56,6 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
       {pannello && (
         <div className="flex flex-col gap-4 panel-in">
           <div className="rounded-3xl bg-[#eef2f5] p-3 sm:p-5 space-y-4">
-              {pannello === 'alert' && (
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => setPannello(null)} className="min-h-[40px] rounded-xl bg-white ring-1 ring-surface-200 px-3.5 text-xs font-semibold text-accent2-700">← Portafoglio</button>
-                  <h2 className="num-display text-lg font-semibold text-gray-900">Dettaglio alert</h2>
-                </div>
-              )}
               {pannello === 'piano' && (
                 <div>
                 <PianoAccumulo
@@ -62,7 +70,6 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                   onSimula={(assetId, importo) => { setSimPrefill({ nonce: Date.now(), strumentoId: assetId, importo }); setTab('analisi') }}
                   onAggiornaPrezzi={fetchPrezziAttuali}
                   loadingPrezzi={loadingPrezzi}
-                  onBack={() => setPannello(null)}
                 />
                 </div>
               )}
@@ -167,7 +174,7 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                 const pctPlusMinus = valoreCaricoTotale > 0 ? (plusminus / valoreCaricoTotale) * 100 : 0
                 const pill = (txt: string, cls: string) => <span className={`inline-flex rounded-full text-[11px] font-semibold px-2 py-0.5 ${cls}`}>{txt}</span>
                 return (
-                  <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="grid gap-2 sm:gap-4 grid-cols-2 xl:grid-cols-4">
                     <KpiCard variant="compact" label="Valore di carico" color="#4a6fa1" delta={null}
                       value={fmtK(valoreCaricoTotale)} badge={pill(`${portafoglio.length} asset`, 'bg-blue-50 text-blue-700')} />
                     <KpiCard variant="compact" label="Valore attuale" color="#3f6b4f" delta={null}
@@ -186,35 +193,6 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                 )
               })()}
 
-              {/* Pannelli (uno alla volta): Piano di accumulo e Dettaglio alert */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {([
-                  { key: 'piano', titolo: 'Piano di accumulo', sub: 'Riserva, asset e tranche per accumulare sui ribassi', nuovo: false },
-                  { key: 'alert', titolo: 'Dettaglio alert', sub: "Budget, asset e allocazione dell'ultimo alert scattato", nuovo: alertNuovo },
-                ] as { key: 'piano' | 'alert'; titolo: string; sub: string; nuovo: boolean }[]).map(v => {
-                  const aperto = pannello === v.key
-                  return (
-                    <button key={v.key} type="button" aria-expanded={aperto}
-                      onClick={() => setPannello(p => (p === v.key ? null : v.key))}
-                      className={`flex items-center justify-between gap-3 rounded-2xl border-2 px-5 py-3.5 text-left transition-all active:scale-[0.99] ${
-                        aperto
-                          ? 'bg-accent2-600 border-accent2-600 text-white shadow-md'
-                          : 'bg-accent2-50 border-accent2-100 text-accent2-700 hover:bg-accent2-100 hover:shadow-sm'}`}>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="num-display text-sm font-semibold">{v.titolo}</span>
-                          {v.nuovo && <span className="rounded-full bg-red-500 text-white text-[10px] font-semibold px-2 py-0.5">Nuovo</span>}
-                        </div>
-                        <p className={`text-xs mt-0.5 truncate ${aperto ? 'text-white/80' : 'text-accent2-700/80'}`}>{v.sub}</p>
-                      </div>
-                      <span className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${aperto ? 'bg-white/20 text-white' : 'bg-white text-accent2-700 shadow-sm'}`}>
-                        {aperto ? 'Chiudi' : 'Apri'}
-                        <span aria-hidden className={`transition-transform ${aperto ? 'rotate-180' : ''}`}>▾</span>
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
               {/* Banner: asset con data acquisto più avanti dei dati mensili caricati.
                   Non è un errore — il capitale investito si aggiornerà da solo appena
                   liquidità/movimenti raggiungono quel mese. */}
@@ -242,7 +220,7 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
               {/* Tabella asset con gestione soglie integrata */}
               <div className="card p-0 overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 pb-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                     <p className="num-display text-sm font-semibold text-gray-900">Anagrafica portafoglio</p>
                     <InfoSoglieModal />
                     <button onClick={fetchPrezziAttuali} disabled={loadingPrezzi} className="btn-primary text-xs px-3 py-1.5">
@@ -281,7 +259,7 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                 {showSoglieForm && (
                   <div className="mx-4 mt-3 flex flex-wrap items-end gap-3 p-3 bg-surface-50 rounded-lg">
                     <p className="text-[10px] text-gray-400 w-full">
-                      Notifica in app quando lo scostamento dal massimo o dal mese scende sotto la soglia (es. 10% → notifica a -10% o peggio). Le percentuali si intendono sempre come ribasso. Sono solo notifiche: gli importi da investire sui ribassi si configurano nel Piano di accumulo (bottone sopra i KPI). Per gli asset nel piano la soglia dal massimo è sostituita dalle sue tranche (colonna Max % = Piano); resta la soglia mensile, che è solo un avviso.
+                      Notifica in app quando lo scostamento dal massimo o dal mese scende sotto la soglia (es. 10% → notifica a -10% o peggio). Le percentuali si intendono sempre come ribasso. Sono solo notifiche: gli importi da investire sui ribassi si configurano nel Piano di accumulo (scheda Accumulo). Per gli asset nel piano la soglia dal massimo è sostituita dalle sue tranche (colonna Max % = Piano); resta la soglia mensile, che è solo un avviso.
                     </p>
                     <div>
                       <label className="text-[10px] text-gray-400 block mb-1">Soglia da massimo (%)</label>
@@ -305,7 +283,89 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                   />
                 )}
 
-                <div className="border-t border-surface-100 mt-3 overflow-x-auto">
+                {/* Smartphone: righe compatte, il tocco apre il dettaglio con le soglie */}
+                <ul className="sm:hidden mt-3 divide-y divide-surface-100 border-t border-surface-100">
+                  {portafoglio.map((a, i) => {
+                    const r = riga(a)
+                    return (
+                      <li key={i}>
+                        <button type="button" onClick={() => setSchedaMobile(i)}
+                          className={`w-full text-left px-4 py-3 flex items-start justify-between gap-3 active:bg-surface-50 ${r.inBreach ? 'bg-red-50/70 shadow-[inset_3px_0_0_0_#dc2626]' : ''}`}>
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-medium text-gray-800">{a.nome || a.descrizione}</span>
+                            <span className="block mt-0.5 text-[11px] text-gray-400">
+                              {a.ticker || a.asset}{r.dalMax != null && <> · da massimo {r.dalMax.toFixed(1)}%</>}
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-right tabular-nums">
+                            <span className="block text-sm font-semibold text-gray-900">{r.valAtt != null ? fmtK(r.valAtt) : '–'}</span>
+                            {r.pm != null && <span className={`block text-[11px] font-medium ${r.pm >= 0 ? 'text-green-700' : 'text-red-600'}`}>{r.pm >= 0 ? '+' : ''}{fmtK(r.pm)}</span>}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+                {schedaMobile != null && portafoglio[schedaMobile] && (() => {
+                  const a = portafoglio[schedaMobile]
+                  const r = riga(a)
+                  const pct = (v: number | null | undefined) => v != null ? `${v.toFixed(1)}%` : '–'
+                  const soglia = (tipo: 'storico' | 'mensile') => {
+                    const x = soglie.find(s => s.portafoglio_id === a.id && s.tipo === tipo)
+                    return x?.attivo ? `${x.soglia_pct}%` : '–'
+                  }
+                  const base = { massimo: globalSogliaMax, mensile: globalSogliaMese, attivo: true, accumulo: true }
+                  const bozza = (a.id && draftSoglie[a.id]) || base
+                  const modifica = (campo: 'massimo' | 'mensile', v: number) =>
+                    setDraftSoglie(prev => ({ ...prev, [a.id!]: { ...(prev[a.id!] ?? base), [campo]: v } }))
+                  const inPiano = !!a.id && idPiano.has(a.id)
+                  const righe = [
+                    ['Quantità', r.qta.toLocaleString('it-IT', { maximumFractionDigits: 4 })],
+                    ['Valore di carico', fmtK(r.valCarico)],
+                    ['Valore attuale', r.valAtt != null ? fmtK(r.valAtt) : '–'],
+                    ['Plus/minus', r.pm != null ? `${fmtK(r.pm)} (${pct(r.valCarico > 0 ? r.pm / r.valCarico * 100 : null)})` : '–'],
+                    ['Da massimo', pct(r.dalMax)],
+                    ['Variazione mese', pct(r.mese)],
+                    ['Classe', a.classe_rischio ? CLASSE_LABEL[a.classe_rischio] : '–'],
+                    ['Soglia dal massimo', inPiano ? 'Gestita dal Piano' : soglia('storico')],
+                    ['Soglia mensile', soglia('mensile')],
+                  ]
+                  return (
+                    <Drawer open onClose={() => { setSchedaMobile(null); setShowSoglieForm(false) }} variant="center"
+                      title={a.nome || a.descrizione || a.asset} subtitle={[a.ticker, a.isin].filter(Boolean).join(' · ')} closeOnBlankClick={false}>
+                      <dl>
+                        {righe.map(([k, v]) => (
+                          <div key={k} className="flex justify-between gap-3 py-2 border-b border-surface-100 text-sm">
+                            <dt className="text-gray-500">{k}</dt><dd className="font-medium text-gray-900 text-right tabular-nums">{v}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      {showSoglieForm && a.id ? (
+                        <div className="mt-4 space-y-3">
+                          <div className="grid grid-cols-2 gap-3">
+                            {!inPiano && <label className="text-xs text-gray-500">Dal massimo %
+                              <input type="number" min={0} step={0.5} className="input mt-1" value={bozza.massimo} onChange={e => modifica('massimo', Number(e.target.value))} />
+                            </label>}
+                            <label className="text-xs text-gray-500">Mensile %
+                              <input type="number" min={0} step={0.5} className="input mt-1" value={bozza.mensile} onChange={e => modifica('mensile', Number(e.target.value))} />
+                            </label>
+                          </div>
+                          <button type="button" disabled={savingSoglie} className="btn-primary w-full"
+                            onClick={async () => { await saveSoglie(); setShowSoglieForm(false) }}>
+                            {savingSoglie ? 'Salvataggio…' : 'Salva soglie'}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="mt-4 flex gap-2">
+                          {a.id && <button type="button" className="btn-secondary flex-1" onClick={() => setShowSoglieForm(true)}>Modifica soglie</button>}
+                          <button type="button" className="btn-secondary flex-1" onClick={() => { setSchedaMobile(null); setAssetDettaglio(a) }}>Movimenti</button>
+                        </div>
+                      )}
+                    </Drawer>
+                  )
+                })()}
+
+                <div className="hidden sm:block border-t border-surface-100 mt-3 overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead>
                       <tr>

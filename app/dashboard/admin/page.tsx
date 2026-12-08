@@ -190,7 +190,7 @@ export default function AdminPage() {
       {vistaAdmin === 'newsletter' ? <NewsletterPanel stats={stats} /> : (<>
 
       {/* KPI */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-2 sm:gap-3 grid-cols-2 xl:grid-cols-4">
         <KpiCard variant="compact" label="Utenti registrati" color="#3f6b4f" delta={null}
           value={String(totUtenti)} badge={<Pill>Totale</Pill>} />
         <KpiCard variant="compact" label="Fogli collegati" color="#2563eb" delta={null}

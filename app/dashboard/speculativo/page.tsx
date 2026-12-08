@@ -296,7 +296,7 @@ export default function SpeculativoPage() {
             </div>
           }
         />
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-2 sm:gap-3 grid-cols-2 sm:grid-cols-3">
           <KpiCard
             variant="compact" label="Perdita a stop" value={fmtSigned(-perdStop)} tone="negative" color="#b91c1c" delta={null}
             badge={<Pill tone="negative">{fmtPctD(-pctPatr(perdStop), 2)} patr.</Pill>}
@@ -308,7 +308,7 @@ export default function SpeculativoPage() {
             minis={[{ label: 'Target', value: `+${targetPct.toString().replace('.', ',')}%` }]}
           />
           <KpiCard
-            variant="compact" label="Copertura sui long" color="#b45309" delta={null}
+            variant="compact" className="col-span-2 sm:col-span-1" label="Copertura sui long" color="#b45309" delta={null}
             value={betaPos === null ? 'Da analizzare' : `beta ${fmt2(betaPos)}`}
             badge={q ? <Pill tone={BADGE[q].tone}>{BADGE[q].testo}</Pill> : <Pill>N/D</Pill>}
             minis={cand.corr

@@ -59,7 +59,7 @@ export default function SnapshotReminder({ compact = false }: { compact?: boolea
   if (compact) {
     return (
       <Link
-        href="/dashboard/gestione"
+        href="/dashboard/investimenti"
         title={`Registra chiusura ${MESI_LABEL[mese]}`}
         className="relative h-9 w-9 flex items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors"
       >
@@ -71,8 +71,8 @@ export default function SnapshotReminder({ compact = false }: { compact?: boolea
 
   return (
     <Link
-      href="/dashboard/gestione"
-      title="Gestione › Portafoglio › Storico prezzi mensili"
+      href="/dashboard/investimenti"
+      title="Investimenti › Posizioni › Storico prezzi mensili"
       className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 hover:bg-amber-100 transition-colors"
     >
       <IconCalendar size={16} className="shrink-0 mt-px" />
@@ -81,7 +81,7 @@ export default function SnapshotReminder({ compact = false }: { compact?: boolea
           Registra chiusura <strong>{MESI_LABEL[mese]}</strong>{anno !== annoCorrente ? ` ${anno}` : ''}
         </span>
         <span className="block text-[10px] text-amber-600 mt-0.5">
-          Gestione › Portafoglio › Storico prezzi
+          Investimenti › Posizioni › Storico prezzi
         </span>
       </span>
       <IconArrowRight size={14} className="shrink-0 text-amber-600 mt-0.5" />

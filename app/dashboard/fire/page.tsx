@@ -433,13 +433,15 @@ export default function FirePage() {
             proiezione={proiezione}
             etichettaCalcolo={etichettaCalcolo}
           />
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-2 sm:gap-3 grid-cols-2 sm:grid-cols-3">
             <PostFireCard
               risultato={postFireResult}
               etaRitiroFondoPensione={parametri.etaRitiroFondoPensione}
             />
             <RunwayCard calcolaRunway={(includiFondo) => calcolaRunway(parametri, includiFondo)} />
-            <FireReviewCard confronto={confronto} onClick={() => confronto && setDrawer('andamento')} />
+            <div className="col-span-2 sm:col-span-1 min-w-0 [&>*]:h-full">
+              <FireReviewCard confronto={confronto} onClick={() => confronto && setDrawer('andamento')} />
+            </div>
           </div>
         </div>
       )}

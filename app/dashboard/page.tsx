@@ -416,10 +416,10 @@ export default function PatrimonioPage() {
           riga 2 = Liquidità · Capitale · Fondo (1+1+1)
           riga 3 = Grafico (2) + colonna di sintesi (1)
           Così i bordi di tutte le card coincidono. */}
-      <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 xl:grid-rows-[auto_auto_minmax(0,1fr)] xl:flex-1 xl:min-h-[700px]">
+      <div className="grid gap-2 sm:gap-4 grid-cols-2 xl:grid-cols-3 xl:grid-rows-[auto_auto_minmax(0,1fr)] xl:flex-1 xl:min-h-[700px]">
         <KpiCard
           variant="featured"
-          className="sm:col-span-2 h-full"
+          className="col-span-2 h-full"
           label="Patrimonio totale"
           value={fmtEuro(patrimonioTotale)}
           color="#3f6b4f"
@@ -489,7 +489,7 @@ export default function PatrimonioPage() {
           />
 
         {/* Grafico: 2 colonne, riempie l'altezza rimasta */}
-        <div className="sm:col-span-2 min-h-[420px] xl:min-h-0 [&>section]:h-full">
+        <div className="col-span-2 min-w-0 min-h-[420px] xl:min-h-0 [&>section]:h-full">
         <AndamentoPatrimonio
           anno={anno}
           data={chartData}
@@ -502,7 +502,7 @@ export default function PatrimonioPage() {
         </div>
 
         {/* Sintesi: 1 colonna, stessa altezza del grafico */}
-        <div className="sm:col-span-2 xl:col-span-1 grid gap-3 md:grid-cols-2 xl:grid-cols-1 xl:grid-rows-[auto_auto_minmax(0,1fr)] min-h-0">
+        <div className="col-span-2 xl:col-span-1 min-w-0 grid gap-3 md:grid-cols-2 xl:grid-cols-1 xl:grid-rows-[auto_auto_minmax(0,1fr)] min-h-0">
           <RisparmioFireCard
             anno={anno}
             caricato={flussiAnno !== null}

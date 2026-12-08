@@ -38,7 +38,7 @@ export function calcolaSaluteDati(portafoglio: AssetMin[], liquidita: LiqMin[], 
       id: 'senza-ticker',
       titolo: senzaTicker.length === 1 ? '1 asset senza ticker' : `${senzaTicker.length} asset senza ticker`,
       dettaglio: `${elenco(senzaTicker)}: senza ticker non ho prezzi live né analisi.`,
-      href: '/dashboard/gestione?tab=portafoglio',
+      href: '/dashboard/investimenti',
       azione: 'Apri il portafoglio',
     })
   }

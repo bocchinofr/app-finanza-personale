@@ -103,9 +103,9 @@ export type SortDir = 'asc' | 'desc'
 
 export type QuoteInfo = { price: number; high52: number | null; changeFromHigh: number | null; changeFromMonth: number | null }
 
-export function useGestione() {
+export function useGestione(area: 'gestione' | 'investimenti' = 'gestione') {
   const supabase = createClient()
-  const [tab, setTab] = useState<'movimenti' | 'cashflow' | 'portafoglio' | 'analisi'>('movimenti')
+  const [tab, setTab] = useState<'movimenti' | 'cashflow' | 'portafoglio' | 'piano' | 'alert' | 'analisi'>(area === 'investimenti' ? 'portafoglio' : 'movimenti')
   const [showHeatmap, setShowHeatmap] = useState(false)   // false = Riepilogo, true = Per categoria
   const [cfConfronto, setCfConfronto] = useState(false)   // true = tabella di confronto con l'anno precedente
   const [cfGrafico, setCfGrafico] = useState<'andamento' | 'spese' | 'distribuzione'>('andamento')
@@ -146,7 +146,7 @@ export function useGestione() {
   // Asset inclusi nel Piano di accumulo: per loro la soglia "dal massimo" è gestita dalle tranche del piano
   const [idPiano, setIdPiano] = useState<Set<string>>(new Set())
   const [showStorico, setShowStorico] = useState(false)   // popup Storico prezzi
-  const [pannello, setPannello] = useState<'piano' | 'alert' | null>(null)   // pannello aperto sotto i KPI (uno alla volta)
+  const pannello: 'piano' | 'alert' | null = tab === 'piano' || tab === 'alert' ? tab : null
   const [alertInVista, setAlertInVista] = useState(false)
   // Pillola "Nuovo" sul Dettaglio alert finché l'ultimo alert con dettaglio non è stato visto
   const [ultimoAlertTs, setUltimoAlertTs] = useState<string | null>(null)
@@ -175,12 +175,15 @@ export function useGestione() {
   }, [alertInVista, ultimoAlertTs])
   const alertNuovo = !!ultimoAlertTs && ultimoAlertTs !== alertVisto
 
-  // Link dalla mail/campanello: ?tab=portafoglio&sezione=alert
+  // Link da mail/campanella (anche i vecchi /dashboard/gestione?tab=portafoglio)
   useEffect(() => {
     const q = new URLSearchParams(window.location.search)
-    if (q.get('tab') === 'portafoglio') setTab('portafoglio')
-    if (q.get('sezione') === 'alert') { setPannello('alert'); setTimeout(() => document.getElementById('alert-dettaglio')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 900) }
-  }, [])
+    const t = q.get('sezione') ?? q.get('tab')
+    if (area === 'gestione') {
+      if (t === 'cashflow') setTab('cashflow')
+      else if (t && ['portafoglio', 'piano', 'alert', 'analisi'].includes(t)) window.location.replace('/dashboard/investimenti' + window.location.search)
+    } else if (t === 'portafoglio' || t === 'piano' || t === 'alert' || t === 'analisi') setTab(t)
+  }, [area])
   // Valore attuale di ogni asset (fallback al valore di carico se manca la quotazione live)
   const assetValori = useMemo(() => {
     return portafoglio.map(a => {
@@ -759,7 +762,6 @@ export function useGestione() {
     showStorico,
     setShowStorico,
     pannello,
-    setPannello,
     alertInVista,
     setAlertInVista,
     ultimoAlertTs,

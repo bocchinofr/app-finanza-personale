@@ -396,7 +396,7 @@ export default function CashFlowTab({ g }: { g: Gestione }) {
     <>
         <div className="flex flex-col gap-4">
           {/* KPI dell'anno */}
-          <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-2 sm:gap-4 grid-cols-2 xl:grid-cols-4">
             <KpiCard
               variant="compact" label="Entrate" color="#3f6b4f" tone="positive" delta={null}
               value={fmtK(ytdIn)}

@@ -354,7 +354,7 @@ export default function ProfiloPage() {
       )}
 
       {/* KPI */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-2 sm:gap-3 grid-cols-2 xl:grid-cols-4">
         <KpiCard
           variant="compact" label="Profilo di rischio" color="#3f6b4f" delta={null}
           value={labelRischio ?? 'Da compilare'}

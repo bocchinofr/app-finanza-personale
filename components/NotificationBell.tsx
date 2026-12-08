@@ -114,8 +114,8 @@ export default function NotificationBell() {
                 <li key={n.id} className="px-4 py-3">
                   <p className="text-xs text-gray-700">{n.messaggio}</p>
                   {n.dettaglio && (
-                    <Link href="/dashboard/gestione?tab=portafoglio&sezione=alert" onClick={() => setOpen(false)} className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-medium text-brand-700 hover:underline">
-                      Vedi dettaglio in Portafoglio <IconArrowRight size={12} />
+                    <Link href="/dashboard/investimenti?tab=alert" onClick={() => setOpen(false)} className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-medium text-brand-700 hover:underline">
+                      Vedi dettaglio in Investimenti <IconArrowRight size={12} />
                     </Link>
                   )}
                   <p className="text-[10px] text-gray-400 mt-1">{fmtTime(n.created_at)}</p>

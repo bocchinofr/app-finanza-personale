@@ -5,6 +5,11 @@
 @layer base {
   * { box-sizing: border-box; }
   html { font-size: 118%; }
+  @media (max-width: 639px) {
+    html { font-size: 100%; }
+    /* sotto i 16px iOS ingrandisce la pagina quando si tocca un campo */
+    input, select, textarea { font-size: 16px !important; }
+  }
   html { overflow-x: hidden; }
   /* clip (non hidden) evita che body diventi scroll container: serve a position: sticky */
   body { overflow-x: clip; }

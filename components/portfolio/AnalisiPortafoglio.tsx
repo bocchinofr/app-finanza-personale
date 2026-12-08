@@ -351,7 +351,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
           {(() => {
             const pill = (txt: string, cls: string) => <span className={`inline-flex rounded-full text-[11px] font-semibold px-2 py-0.5 ${cls}`}>{txt}</span>
             return (
-              <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 items-start">
+              <div className="grid gap-2 sm:gap-4 grid-cols-2 xl:grid-cols-4 items-start">
                 <KpiCard variant="compact" label="Patrimonio finanziario" color="#6b7280" delta={null} value={fmtEuro(patrimonio)}
                   badge={pill('portafoglio + liquidità', 'bg-surface-100 text-gray-600')} />
                 <KpiCard variant="compact" label="Portafoglio titoli" color="#4a6fa1"

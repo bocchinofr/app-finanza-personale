@@ -65,7 +65,7 @@ function TabellaAsset({ asset, onAvviso }: { asset: DettaglioAsset[]; onAvviso: 
         <Titolo sub="Prima → dopo l'acquisto. Margine di ribasso: quanto può ancora scendere il prezzo prima che il PnL diventi negativo.">Parametri asset</Titolo>
       </div>
       <div className="overflow-x-auto border-t border-surface-100">
-        <table className="w-full min-w-[560px]">
+        <table className="m-cards w-full min-w-[560px]">
           <thead>
             <tr>
               <th className={`${TH} text-left px-4`}>Asset</th>

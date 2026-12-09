@@ -366,7 +366,7 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                 })()}
 
                 <div className="hidden sm:block border-t border-surface-100 mt-3 overflow-x-auto">
-                  <table className="w-full text-xs">
+                  <table className="m-cards w-full text-xs">
                     <thead>
                       <tr>
                         <th className={`${ANAG_TH} text-left pl-4`}>Asset</th>
@@ -648,7 +648,7 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                   }
 
                   return (
-                    <table className="min-w-full text-xs border-collapse">
+                    <table className="m-cards min-w-full text-xs border-collapse">
                       <thead>
                         <tr>
                           <th className="text-left px-3 py-2 text-gray-400 font-semibold uppercase tracking-wide sticky left-0 bg-white z-10">

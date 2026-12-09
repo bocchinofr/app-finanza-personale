@@ -126,7 +126,7 @@ export default function PatrimonioAnnuale({ embedded = false }: { embedded?: boo
 
       {/* Desktop: la tabella sta nel box (colonne a larghezza fissa); sotto md resta scorrevole */}
       <div className="overflow-x-auto md:overflow-visible">
-        <table className="w-full min-w-[640px] md:min-w-0 md:table-fixed text-xs 2xl:text-sm min-[1700px]:text-base border-collapse">
+        <table className="m-cards w-full min-w-[640px] md:min-w-0 md:table-fixed text-xs 2xl:text-sm min-[1700px]:text-base border-collapse">
           <thead>
             <tr>
               <th className="text-left px-1.5 py-2 w-[100px] 2xl:w-[130px] text-[11px] 2xl:text-xs text-gray-400 font-semibold uppercase tracking-wide">Anno</th>

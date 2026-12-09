@@ -148,7 +148,7 @@ export default function MovimentiTab({ g }: { g: Gestione }) {
           {/* Tabella (desktop) / lista a card (smartphone) */}
           <div className="card p-0 overflow-hidden flex flex-col xl:flex-1 min-h-0">
             <div className="hidden sm:block overflow-auto flex-1 min-h-0">
-              <table className="w-full min-w-[640px]">
+              <table className="m-cards w-full min-w-[640px]">
                 <thead className="sticky top-0 z-10">
                   <tr>
                     {([

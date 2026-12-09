@@ -149,7 +149,7 @@ export default function FireTabellaPrevisionale({
       )}
 
       <div className="mt-4 max-h-[30rem] overflow-auto rounded-lg border border-stone-100">
-        <table className="w-full min-w-[640px] border-collapse text-sm">
+        <table className="m-cards w-full min-w-[640px] border-collapse text-sm">
           <thead className="sticky top-0 z-10 bg-stone-50 text-[11px] uppercase tracking-wide text-stone-500">
             <tr>
               <th className="sticky left-0 z-20 bg-stone-50 px-3 py-2 text-left font-medium">Anno</th>

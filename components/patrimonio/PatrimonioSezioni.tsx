@@ -211,7 +211,7 @@ export function DettaglioMensileDrawer({
     >
       {/* Desktop: tabella completa */}
       <div className="hidden md:block overflow-x-auto">
-        <table className="min-w-full text-xs border-collapse">
+        <table className="m-cards min-w-full text-xs border-collapse">
           <thead>
             <tr>
               <th className="text-left px-3 py-2 text-gray-400 font-semibold uppercase tracking-wide sticky left-0 bg-white">Mese</th>

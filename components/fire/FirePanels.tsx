@@ -118,7 +118,7 @@ function FireTabellaPrevisionale({
         </p>
       )}
       <div className="max-h-[28rem] xl:max-h-none xl:flex-1 min-h-0 overflow-auto rounded-lg border border-surface-100">
-        <table className="w-full min-w-[640px] xl:min-w-0 xl:table-fixed border-collapse">
+        <table className="m-cards w-full min-w-[640px] xl:min-w-0 xl:table-fixed border-collapse">
           <thead className="sticky top-0 z-10">
             <tr>
               {COLONNE.map(c => (

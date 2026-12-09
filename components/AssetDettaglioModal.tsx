@@ -108,7 +108,7 @@ export default function AssetDettaglioModal({ asset, prezzoAttuale, onClose }: P
         <section className="mb-5">
           <h4 className="text-xs font-semibold text-gray-700 mb-2">{multi ? `Posizione per conto (${righe.length})` : 'Posizione'}</h4>
           <div className="overflow-x-auto rounded-lg ring-1 ring-surface-200">
-            <table className="w-full text-xs">
+            <table className="m-cards w-full text-xs">
               <thead>
                 <tr className="bg-surface-50 text-[10px] uppercase tracking-wide text-gray-400">
                   <th className="text-left font-medium px-3 py-2">Componente / conto</th>

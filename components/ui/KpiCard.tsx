@@ -25,7 +25,7 @@ const TONE_TEXT: Record<Tone, string> = {
 }
 
 /** Chip colorato con la variazione rispetto al periodo precedente. */
-export function DeltaChip({ delta }: { delta: Delta }) {
+export function DeltaChip({ delta, periodo }: { delta: Delta; periodo?: string }) {
   if (!delta) {
     return (
       <span className="inline-flex items-center rounded-full bg-surface-100 text-gray-400 text-[11px] font-medium px-2 py-0.5">
@@ -43,6 +43,7 @@ export function DeltaChip({ delta }: { delta: Delta }) {
       {up ? <IconArrowUp size={12} /> : <IconArrowDown size={12} />}
       {fmtSigned(delta.value)}
       {delta.pct != null && <span className="font-medium opacity-75">· {fmtPct(delta.pct)}</span>}
+      {periodo && <span className="font-medium opacity-60">· {periodo}</span>}
     </span>
   )
 }
@@ -121,7 +122,7 @@ function MiniRow({ label, value, sub, tone = 'neutral' }: MiniDef) {
 export type KpiVariant = 'default' | 'featured' | 'compact'
 
 export default function KpiCard({
-  label, value, color, tone = 'neutral', delta, badge, spark, minis, footnote, onClick, href, cta,
+  label, value, color, tone = 'neutral', delta, deltaLabel, badge, spark, minis, footnote, onClick, href, cta,
   variant = 'default', headerRight, extra, minisInRow = false, className = '',
 }: {
   label: string
@@ -130,6 +131,8 @@ export default function KpiCard({
   color: string
   tone?: Tone
   delta: Delta
+  /** periodo di confronto mostrato nel chip, es. "vs ott" */
+  deltaLabel?: string
   /** al posto del chip di variazione (es. KPI non in €) */
   badge?: ReactNode
   spark?: number[]
@@ -150,7 +153,7 @@ export default function KpiCard({
   className?: string
 }) {
   const [dettagli, setDettagli] = useState(false)
-  const chip = badge ?? <DeltaChip delta={delta} />
+  const chip = badge ?? <DeltaChip delta={delta} periodo={deltaLabel} />
   const dot = <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
   const warn = footnote ? <div className="mt-2 text-[11px] text-amber-600 leading-snug">{footnote}</div> : null
   const link = href ? (

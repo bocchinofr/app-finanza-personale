@@ -171,6 +171,8 @@ export default function PatrimonioPage() {
     const idx = MESI.indexOf(mese)
     return idx > 0 ? MESI[idx - 1] : null
   }
+  // Etichetta del periodo di confronto mostrata nei chip (es. "vs ott")
+  const vsMese = (m: Mese | null | undefined) => (m ? `vs ${MESI_LABEL[m] ?? m}` : undefined)
   const delta = (attuale: number, precedente: number | null) =>
     precedente == null ? null : {
       value: attuale - precedente,
@@ -424,6 +426,7 @@ export default function PatrimonioPage() {
           value={fmtEuro(patrimonioTotale)}
           color="#3f6b4f"
           delta={deltaPatrimonioTotale}
+          deltaLabel={vsMese(mesePrecCapitale)}
           spark={serieTotale}
           headerRight={
             <>
@@ -460,6 +463,7 @@ export default function PatrimonioPage() {
             color="#c65d3b"
             tone={plusMinusTone}
             delta={deltaPlusMinus}
+            deltaLabel={vsMese(mesePrecCapitale)}
             minis={[
               { label: 'Investimenti', value: eur(plusMinusInvestimenti), sub: pct1(plusMinusPct), tone: plusMinusInvestimenti >= 0 ? 'positive' : 'negative' },
               { label: 'Fondo', value: eur(fondoPensioneInteressi), sub: pct1(fondoPensionePct), tone: fondoPensioneInteressi >= 0 ? 'positive' : 'negative' },
@@ -471,6 +475,7 @@ export default function PatrimonioPage() {
             value={fmtEuro(liquiditaTotale)}
             color="#4a6fa1"
             delta={deltaLiquidita}
+            deltaLabel={vsMese(mesePrecLiquidita)}
           />
           <KpiCard
             variant="compact"
@@ -478,6 +483,7 @@ export default function PatrimonioPage() {
             value={fmtEuro(carico)}
             color="#3f6b4f"
             delta={deltaCarico}
+            deltaLabel={vsMese(mesePrecCapitale)}
           />
           <KpiCard
             variant="compact"
@@ -486,6 +492,7 @@ export default function PatrimonioPage() {
             value={fmtEuro(fondoPensioneTotale)}
             color="#a67c3d"
             delta={deltaFondo}
+            deltaLabel={vsMese(mesePrecFondo)}
           />
 
         {/* Grafico: 2 colonne, riempie l'altezza rimasta */}
@@ -498,6 +505,7 @@ export default function PatrimonioPage() {
           percentuale={vistaPercentuale}
           onPercentuale={setVistaPercentuale}
           onApriDettaglio={() => apriDettaglio()}
+          live={{ patrimonio: patrimonioTotale, plusMinus }}
         />
         </div>
 

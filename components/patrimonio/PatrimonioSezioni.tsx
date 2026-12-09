@@ -16,6 +16,7 @@ import InfoBox from '@/components/ui/InfoBox'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import { IconTable, IconChevronDown } from '@/components/ui/Icons'
 import PatrimonioAnnuale from '@/components/PatrimonioAnnuale'
+import type { ValoriLive } from '@/lib/patrimonioAnnuale'
 import ChartLegend from '@/components/ui/ChartLegend'
 
 // ─── Andamento (grafico) ─────────────────────────────────────────
@@ -33,7 +34,7 @@ export type VistaPatrimonio = 'mensile' | 'annuale'
 const fmtK = (n: number) => `${(n / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })}k`
 
 export function AndamentoPatrimonio({
-  anno, data, vista, onVista, percentuale, onPercentuale, onApriDettaglio,
+  anno, data, vista, onVista, percentuale, onPercentuale, onApriDettaglio, live,
 }: {
   anno: number
   data: RigaStorico[]
@@ -42,6 +43,8 @@ export function AndamentoPatrimonio({
   percentuale: boolean
   onPercentuale: (v: boolean) => void
   onApriDettaglio: () => void
+  /** valori dei KPI: l'anno in corso nella vista annuale coincide con questi */
+  live?: ValoriLive
 }) {
   return (
     <section className="card h-full flex flex-col min-h-0">
@@ -92,7 +95,7 @@ export function AndamentoPatrimonio({
 
       <div className="mt-4 flex-1 min-h-0 flex flex-col">
         {vista === 'annuale' ? (
-          <div className="flex-1 min-h-0 xl:overflow-y-auto"><PatrimonioAnnuale embedded /></div>
+          <div className="flex-1 min-h-0 xl:overflow-y-auto"><PatrimonioAnnuale embedded live={live} /></div>
         ) : data.length === 0 ? (
           <p className="text-sm text-gray-400 text-center py-12">Nessun dato disponibile per {anno}</p>
         ) : (

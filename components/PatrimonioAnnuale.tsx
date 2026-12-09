@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase'
-import { RigaAnnuale, Colonna, caricaRigheAnnuali, congelaAnno } from '@/lib/patrimonioAnnuale'
+import { RigaAnnuale, Colonna, ValoriLive, caricaRigheAnnuali, congelaAnno } from '@/lib/patrimonioAnnuale'
 import InfoBox from '@/components/ui/InfoBox'
 
 const MESI_LABEL: Record<string, string> = {
@@ -18,10 +18,11 @@ function fmtEuro(n: number) {
   return n.toLocaleString('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
 }
 
-const COLONNE: { chiave: Colonna | 'plusminus'; titolo: string; corto: string; invertiColore?: boolean; evidenzia?: boolean }[] = [
+const COLONNE: { chiave: Colonna | 'plusminus' | 'versato'; titolo: string; corto: string; invertiColore?: boolean; evidenzia?: boolean }[] = [
   { chiave: 'patrimonio', titolo: 'Patrimonio totale', corto: 'Patrimonio', evidenzia: true },
   { chiave: 'fondo', titolo: 'Fondo pensione', corto: 'Fondo' },
   { chiave: 'capitale', titolo: 'Capitale investito', corto: 'Capitale' },
+  { chiave: 'versato', titolo: 'Versato in investimenti nell\'anno (netto dei disinvestimenti)', corto: 'Versato' },
   { chiave: 'plusminus', titolo: 'Plus/minus a fine anno (investimenti + interessi fondo pensione)', corto: 'Plus/minus' },
   { chiave: 'liquidita', titolo: 'Liquidità', corto: 'Liquidità' },
   { chiave: 'entrate', titolo: 'Entrate', corto: 'Entrate' },
@@ -35,6 +36,17 @@ function CellaPlusMinus({ valore }: { valore: number | null }) {
     <td className="px-1.5 py-2 text-right align-top border-b border-surface-200/50">
       <p className={`font-mono tabular-nums whitespace-nowrap font-medium ${tono}`}>
         {valore == null ? '–' : `${valore >= 0 ? '+' : ''}${fmtEuro(valore)}`}
+      </p>
+    </td>
+  )
+}
+
+// Versato nell'anno: importo netto, nessuna variazione %
+function CellaVersato({ valore }: { valore: number | null }) {
+  return (
+    <td className="px-1.5 py-2 text-right align-top border-b border-surface-200/50">
+      <p className={`font-mono tabular-nums whitespace-nowrap ${valore == null ? 'text-gray-300' : 'text-gray-600'}`}>
+        {valore == null ? '–' : fmtEuro(valore)}
       </p>
     </td>
   )
@@ -63,7 +75,7 @@ function Cella({
 }
 
 // embedded: usata dentro la card Patrimonio (tab "Anno su anno"), senza card/titolo propri
-export default function PatrimonioAnnuale({ embedded = false }: { embedded?: boolean }) {
+export default function PatrimonioAnnuale({ embedded = false, live }: { embedded?: boolean; live?: ValoriLive }) {
   const wrap = embedded ? '' : 'card mt-4'
   const supabase = createClient()
   const [righe, setRighe] = useState<RigaAnnuale[] | null>(null)
@@ -74,7 +86,7 @@ export default function PatrimonioAnnuale({ embedded = false }: { embedded?: boo
   async function carica(): Promise<RigaAnnuale[] | null> {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return null
-    return caricaRigheAnnuali(supabase, user.id)
+    return caricaRigheAnnuali(supabase, user.id, { live })
   }
 
   useEffect(() => {
@@ -84,7 +96,7 @@ export default function PatrimonioAnnuale({ embedded = false }: { embedded?: boo
       .catch(e => { if (!cancelled) setErrore(e instanceof Error ? e.message : 'errore sconosciuto') })
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [live?.patrimonio, live?.plusMinus])
 
   async function salvaAnno(anno: number) {
     setSalvando(anno)
@@ -92,7 +104,7 @@ export default function PatrimonioAnnuale({ embedded = false }: { embedded?: boo
     try {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) throw new Error('Non autenticato')
-      await congelaAnno(supabase, user.id, anno)
+      await congelaAnno(supabase, user.id, anno, live)
       const r = await carica()
       if (r) setRighe(r)
     } catch (e) {
@@ -126,7 +138,7 @@ export default function PatrimonioAnnuale({ embedded = false }: { embedded?: boo
 
       {/* Desktop: la tabella sta nel box (colonne a larghezza fissa); sotto md resta scorrevole */}
       <div className="overflow-x-auto md:overflow-visible">
-        <table className="m-cards w-full min-w-[640px] md:min-w-0 md:table-fixed text-xs 2xl:text-sm min-[1700px]:text-base border-collapse">
+        <table className="m-cards w-full min-w-[720px] md:min-w-0 md:table-fixed text-xs 2xl:text-sm min-[1700px]:text-base border-collapse">
           <thead>
             <tr>
               <th className="text-left px-1.5 py-2 w-[100px] 2xl:w-[130px] text-[11px] 2xl:text-xs text-gray-400 font-semibold uppercase tracking-wide">Anno</th>
@@ -170,6 +182,8 @@ export default function PatrimonioAnnuale({ embedded = false }: { embedded?: boo
                 </td>
                 {COLONNE.map(c => c.chiave === 'plusminus' ? (
                   <CellaPlusMinus key={c.chiave} valore={r.plusMinus} />
+                ) : c.chiave === 'versato' ? (
+                  <CellaVersato key={c.chiave} valore={r.versato} />
                 ) : (
                   <Cella
                     key={c.chiave}
@@ -188,7 +202,7 @@ export default function PatrimonioAnnuale({ embedded = false }: { embedded?: boo
       {!embedded && (
         <div className="mt-3">
           <InfoBox title="Come leggere la vista annuale">
-            <p>Patrimonio, fondo, capitale e liquidità sono valori di fine anno (per l&apos;anno in corso, ultimo mese con dati). Il plus/minus è quello dell&apos;ultima chiusura mese registrata nell&apos;anno più gli interessi del fondo; senza chiusura registrata resta “–”. Entrate e uscite sono i totali dell&apos;anno; per l&apos;anno in corso la variazione % è sullo stesso periodo dell&apos;anno prima.</p>
+            <p>Patrimonio, fondo, capitale e liquidità sono valori di fine anno (per l&apos;anno in corso, ultimo mese con dati). Il plus/minus è quello dell&apos;ultima chiusura mese registrata nell&apos;anno più gli interessi del fondo; senza chiusura registrata resta “–”. Il versato è la somma netta dei movimenti INVESTIMENTI dell&apos;anno (versamenti meno disinvestimenti). Entrate e uscite sono i totali dell&apos;anno; per l&apos;anno in corso la variazione % è sullo stesso periodo dell&apos;anno prima.</p>
             <p>Con &ldquo;Salva anno&rdquo; i totali di un anno vengono congelati (badge &ldquo;salvato&rdquo;). Le righe &ldquo;manuali&rdquo; sono totali inseriti a mano per anni senza dati dettagliati.</p>
           </InfoBox>
         </div>

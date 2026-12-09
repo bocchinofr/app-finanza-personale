@@ -34,16 +34,22 @@ export function DeltaChip({ delta, periodo }: { delta: Delta; periodo?: string }
     )
   }
   const up = delta.value >= 0
+  const tinta = up ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
+  const sfondoDesktop = up ? 'sm:bg-green-50' : 'sm:bg-red-50' // classi complete, così Tailwind le genera
+  // Smartphone: pillola con variazione su una riga e periodo ("vs Ott") sotto, piccolo.
+  // Da sm in su: tutto in una pillola sola.
   return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full text-[11px] font-semibold px-2 py-0.5 whitespace-nowrap ${
-        up ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
-      }`}
-    >
-      {up ? <IconArrowUp size={12} /> : <IconArrowDown size={12} />}
-      {fmtSigned(delta.value)}
-      {delta.pct != null && <span className="font-medium opacity-75">· {fmtPct(delta.pct)}</span>}
-      {periodo && <span className="font-medium opacity-60">· {periodo}</span>}
+    <span className={`inline-flex flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-1 ${periodo ? 'sm:rounded-full sm:px-2 sm:py-0.5' : ''} ${periodo ? sfondoDesktop : ''}`}>
+      <span className={`inline-flex items-center gap-1 rounded-full text-[11px] font-semibold px-2 py-0.5 whitespace-nowrap ${tinta} ${periodo ? 'sm:bg-transparent sm:!p-0' : ''}`}>
+        {up ? <IconArrowUp size={12} /> : <IconArrowDown size={12} />}
+        {fmtSigned(delta.value)}
+        {delta.pct != null && <span className="font-medium opacity-75">· {fmtPct(delta.pct)}</span>}
+      </span>
+      {periodo && (
+        <span className={`text-[10px] sm:text-[11px] font-medium pl-1 sm:pl-0 whitespace-nowrap text-gray-400 ${up ? 'sm:text-green-700' : 'sm:text-red-700'} sm:opacity-60`}>
+          <span className="hidden sm:inline">· </span>{periodo}
+        </span>
+      )}
     </span>
   )
 }

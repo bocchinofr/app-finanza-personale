@@ -5,7 +5,9 @@ import KpiCard from '@/components/ui/KpiCard'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts'
 import type { Gestione } from './useGestione'
+import CashFlowMobile from './CashFlowMobile'
 import { MESI_LABEL, fmtK, BAR_COLORS, HEAT_COLORS, interpolateColor } from './useGestione'
+import ChartLegend, { useIsMobile } from '@/components/ui/ChartLegend'
 
 function fmtShort(n: number) {
   if (Math.abs(n) >= 1000) return `€${(n/1000).toFixed(1)}k`
@@ -390,6 +392,7 @@ function DonutDistribuzione({ titolo, sottotitolo, data, shades, totale }: {
 }
 
 export default function CashFlowTab({ g }: { g: Gestione }) {
+  const mobile = useIsMobile()
   const { showHeatmap, setShowHeatmap, cfConfronto, setCfConfronto, cfGrafico, setCfGrafico, anno, storicoAnnoPrec, mesiPresenti, cfEntrate, cfUscite, cfInv, cfTotIn, cfTotOut, cfTotInv, cfRisparmio, entrateTotals, usciteTotals, invTotals, ytdIn, ytdOut, ytdInv, ytdRisp, nMesi, mediaEntrateMensili, mediaUsciteMensili, pctInvestitoSuEntrate, savingRate, pctRisparmioMensile, pctRisparmioMediaMensile, pctInvestitoMensile, pctInvestitoMediaMensile, entratePrecMedia, rispPrecMedia, investPrecMedia, pctRisparmioPrecTotale, pctRisparmioPrecMedia, pctInvestitoPrecTotale, pctInvestitoPrecMedia, periodoCf, cfColSpan, miniVar, lineData, lineSeries, pieData, allUsciteCats, pieDataEntrate, barData } = g
 
   return (
@@ -423,10 +426,12 @@ export default function CashFlowTab({ g }: { g: Gestione }) {
             />
           </div>
 
-          {/* Tabella mensile a tutta larghezza: Riepilogo | Per categoria */}
-          <div className="card p-0 overflow-hidden">
-            <div className="px-4 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
-              <div>
+          <CashFlowMobile g={g} />
+
+          {/* Tabella mensile (da tablet in su): Riepilogo | Per categoria */}
+          <div className="card p-0 overflow-hidden max-sm:hidden">
+            <div className="px-4 pt-4 pb-3 flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
                 <p className="num-display text-sm font-semibold text-gray-900">Cash flow mensile</p>
                 <p className="text-xs text-gray-400 mt-0.5">
                   {cfConfronto
@@ -434,7 +439,7 @@ export default function CashFlowTab({ g }: { g: Gestione }) {
                     : `${showHeatmap ? 'Per categoria · colore più intenso = voce più pesante rispetto alla sua media' : 'Totali e tasso di risparmio'} · Var. = variazione rispetto al ${anno - 1} (valore al passaggio del mouse)`}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button type="button" onClick={() => setCfConfronto(v => !v)} aria-pressed={cfConfronto}
                   className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
                     cfConfronto ? 'bg-brand-600 border-brand-600 text-white' : 'bg-white border-surface-200 text-gray-600 hover:bg-surface-50'}`}>
@@ -531,8 +536,8 @@ export default function CashFlowTab({ g }: { g: Gestione }) {
 
           {/* Grafici in un'unica card, uno alla volta */}
           <div className="card p-0 overflow-hidden">
-            <div className="px-4 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
-              <div>
+            <div className="px-4 pt-4 pb-3 flex items-start justify-between gap-3 max-sm:flex-wrap">
+              <div className="min-w-0 flex-1">
                 <p className="num-display text-sm font-semibold text-gray-900">
                   {cfGrafico === 'andamento' ? 'Andamento mensile' : cfGrafico === 'spese' ? 'Spese per categoria' : 'Distribuzione YTD'}
                 </p>
@@ -567,13 +572,13 @@ export default function CashFlowTab({ g }: { g: Gestione }) {
                 </>
               )}
               {cfGrafico === 'spese' && (
-                <ResponsiveContainer width="100%" height={340}>
+                <ResponsiveContainer width="100%" height={mobile ? 440 : 340}>
                   <BarChart data={barData} margin={{ top: 4, right: 8, bottom: 4, left: 0 }} barGap={2} barCategoryGap="20%">
                     <CartesianGrid strokeDasharray="3 3" stroke="#f0f2f5" vertical={false} />
                     <XAxis dataKey="mese" tick={{ fontSize: 11 }} />
                     <YAxis tick={{ fontSize: 11 }} tickFormatter={v => fmtShort(v)} />
                     <Tooltip content={<SpeseCategoriaTooltip />} wrapperStyle={{ zIndex: 50 }} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    <Legend content={<ChartLegend />} />
                     {allUsciteCats.map((cat, i) => (
                       <Bar key={cat} dataKey={cat} fill={BAR_COLORS.categorie[i % BAR_COLORS.categorie.length]} radius={[4, 4, 0, 0]} />
                     ))}

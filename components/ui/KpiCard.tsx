@@ -25,7 +25,7 @@ const TONE_TEXT: Record<Tone, string> = {
 }
 
 /** Chip colorato con la variazione rispetto al periodo precedente. */
-export function DeltaChip({ delta }: { delta: Delta }) {
+export function DeltaChip({ delta, periodo }: { delta: Delta; periodo?: string }) {
   if (!delta) {
     return (
       <span className="inline-flex items-center rounded-full bg-surface-100 text-gray-400 text-[11px] font-medium px-2 py-0.5">
@@ -34,15 +34,22 @@ export function DeltaChip({ delta }: { delta: Delta }) {
     )
   }
   const up = delta.value >= 0
+  const tinta = up ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
+  const sfondoDesktop = up ? 'sm:bg-green-50' : 'sm:bg-red-50' // classi complete, così Tailwind le genera
+  // Smartphone: pillola con variazione su una riga e periodo ("vs Ott") sotto, piccolo.
+  // Da sm in su: tutto in una pillola sola.
   return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full text-[11px] font-semibold px-2 py-0.5 whitespace-nowrap ${
-        up ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
-      }`}
-    >
-      {up ? <IconArrowUp size={12} /> : <IconArrowDown size={12} />}
-      {fmtSigned(delta.value)}
-      {delta.pct != null && <span className="font-medium opacity-75">· {fmtPct(delta.pct)}</span>}
+    <span className={`inline-flex flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-1 ${periodo ? 'sm:rounded-full sm:px-2 sm:py-0.5' : ''} ${periodo ? sfondoDesktop : ''}`}>
+      <span className={`inline-flex items-center gap-1 rounded-full text-[11px] font-semibold px-2 py-0.5 whitespace-nowrap ${tinta} ${periodo ? 'sm:bg-transparent sm:!p-0' : ''}`}>
+        {up ? <IconArrowUp size={12} /> : <IconArrowDown size={12} />}
+        {fmtSigned(delta.value)}
+        {delta.pct != null && <span className="font-medium opacity-75">· {fmtPct(delta.pct)}</span>}
+      </span>
+      {periodo && (
+        <span className={`text-[10px] sm:text-[11px] font-medium pl-1 sm:pl-0 whitespace-nowrap text-gray-400 ${up ? 'sm:text-green-700' : 'sm:text-red-700'} sm:opacity-60`}>
+          <span className="hidden sm:inline">· </span>{periodo}
+        </span>
+      )}
     </span>
   )
 }
@@ -121,7 +128,7 @@ function MiniRow({ label, value, sub, tone = 'neutral' }: MiniDef) {
 export type KpiVariant = 'default' | 'featured' | 'compact'
 
 export default function KpiCard({
-  label, value, color, tone = 'neutral', delta, badge, spark, minis, footnote, onClick, href, cta,
+  label, value, color, tone = 'neutral', delta, deltaLabel, badge, spark, minis, footnote, onClick, href, cta,
   variant = 'default', headerRight, extra, minisInRow = false, className = '',
 }: {
   label: string
@@ -130,6 +137,8 @@ export default function KpiCard({
   color: string
   tone?: Tone
   delta: Delta
+  /** periodo di confronto mostrato nel chip, es. "vs ott" */
+  deltaLabel?: string
   /** al posto del chip di variazione (es. KPI non in €) */
   badge?: ReactNode
   spark?: number[]
@@ -150,7 +159,7 @@ export default function KpiCard({
   className?: string
 }) {
   const [dettagli, setDettagli] = useState(false)
-  const chip = badge ?? <DeltaChip delta={delta} />
+  const chip = badge ?? <DeltaChip delta={delta} periodo={deltaLabel} />
   const dot = <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
   const warn = footnote ? <div className="mt-2 text-[11px] text-amber-600 leading-snug">{footnote}</div> : null
   const link = href ? (

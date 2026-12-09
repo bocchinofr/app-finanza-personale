@@ -198,16 +198,14 @@ export default function StressCreditoCard() {
           <p className="mt-2 text-[12px] text-gray-400">Caricamento…</p>
         ) : (
           <>
-            <div className="mt-1.5 flex items-end justify-between gap-3">
-              <p className="num-display text-2xl font-semibold leading-none text-gray-900">{num(st.indice)}</p>
-              <div className="w-24 pb-0.5"><Sparkline values={st.serie.map(p => p.v)} color={stato!.colore} height={30} /></div>
-            </div>
-            <div className="mt-2.5 pt-2 border-t border-surface-100 flex flex-wrap gap-x-4 gap-y-1">
+            <p className="num-display text-3xl font-semibold leading-none text-gray-900 mt-3">{num(st.indice)}</p>
+            <div className="mt-3"><Sparkline values={st.serie.map(p => p.v)} color={stato!.colore} height={64} /></div>
+            <div className="mt-3 grid grid-cols-3 gap-2">
               {([['1 sett.', st.var1s], ['1 mese', st.var1m], ['YTD', st.varYtd]] as const).map(([l, v]) => (
-                <span key={l} className="inline-flex items-baseline gap-1.5 text-[12px]">
-                  <span className="text-gray-500">{l}</span>
-                  <span className={`rounded-full px-1.5 py-px text-[10px] font-semibold ${pillVar(v)}`}>{freccia(v)}{pct(v)}</span>
-                </span>
+                <div key={l} className="rounded-lg bg-surface-50 border border-surface-100 px-2.5 py-1.5 min-w-0">
+                  <p className="text-[11px] text-gray-500">{l}</p>
+                  <span className={`mt-0.5 inline-block rounded-full px-1.5 py-px text-[11px] font-semibold ${pillVar(v)}`}>{freccia(v)}{pct(v)}</span>
+                </div>
               ))}
             </div>
           </>

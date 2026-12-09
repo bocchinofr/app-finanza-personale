@@ -10,12 +10,38 @@ import { useEffect, useState, type ReactNode } from 'react'
 import {
   ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, Legend, CartesianGrid,
 } from 'recharts'
-import { fmtEuro, fmtSigned, fmtPct } from '@/components/ui/KpiCard'
+import { fmtEuro, fmtSigned, fmtPct, DeltaChip, type Delta } from '@/components/ui/KpiCard'
 import Drawer from '@/components/ui/Drawer'
 import InfoBox from '@/components/ui/InfoBox'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import { IconTable, IconChevronDown } from '@/components/ui/Icons'
 import PatrimonioAnnuale from '@/components/PatrimonioAnnuale'
+import type { ValoriLive } from '@/lib/patrimonioAnnuale'
+import ChartLegend, { useIsMobile } from '@/components/ui/ChartLegend'
+
+// ─── Fascia KPI (Liquidità · Capitale · Fondo) ───────────────────
+// Un solo box con tre blocchi affiancati: numero e variazione vicini, nessun clic.
+export function FasciaKpi({ voci, className = '' }: {
+  voci: { label: string; value: string; color: string; delta: Delta; periodo?: string }[]
+  className?: string
+}) {
+  return (
+    <div className={`card !p-4 grid-cols-3 divide-x divide-surface-100 items-center ${className}`}>
+      {voci.map(v => (
+        <div key={v.label} className="min-w-0 px-4 first:pl-0 last:pr-0">
+          <p className="flex items-center gap-2 text-[13px] font-medium text-gray-600">
+            <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: v.color }} />
+            <span className="truncate">{v.label}</span>
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <p className="num-display text-2xl font-semibold leading-none text-gray-900">{v.value}</p>
+            <DeltaChip delta={v.delta} periodo={v.periodo} />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 // ─── Andamento (grafico) ─────────────────────────────────────────
 
@@ -32,7 +58,7 @@ export type VistaPatrimonio = 'mensile' | 'annuale'
 const fmtK = (n: number) => `${(n / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })}k`
 
 export function AndamentoPatrimonio({
-  anno, data, vista, onVista, percentuale, onPercentuale, onApriDettaglio,
+  anno, data, vista, onVista, percentuale, onPercentuale, onApriDettaglio, live,
 }: {
   anno: number
   data: RigaStorico[]
@@ -41,7 +67,13 @@ export function AndamentoPatrimonio({
   percentuale: boolean
   onPercentuale: (v: boolean) => void
   onApriDettaglio: () => void
+  /** valori dei KPI: l'anno in corso nella vista annuale coincide con questi */
+  live?: ValoriLive
 }) {
+  const isMobile = useIsMobile()
+  // Desktop: ogni mese ha una larghezza minima (così le etichette non si sovrappongono);
+  // se il box è più stretto il grafico scorre in orizzontale. Smartphone: invariato.
+  const larghezzaMin = !isMobile && data.length ? data.length * 58 + 48 : undefined
   return (
     <section className="card h-full flex flex-col min-h-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -91,16 +123,17 @@ export function AndamentoPatrimonio({
 
       <div className="mt-4 flex-1 min-h-0 flex flex-col">
         {vista === 'annuale' ? (
-          <div className="flex-1 min-h-0 xl:overflow-y-auto"><PatrimonioAnnuale embedded /></div>
+          <div className="flex-1 min-h-0 xl:overflow-y-auto"><PatrimonioAnnuale embedded live={live} /></div>
         ) : data.length === 0 ? (
           <p className="text-sm text-gray-400 text-center py-12">Nessun dato disponibile per {anno}</p>
         ) : (
           <>
-            <div className="flex-1 min-h-[320px]">
+            <div className="flex-1 min-h-[320px] overflow-x-auto overflow-y-hidden">
+            <div className="h-full min-h-[320px]" style={{ minWidth: larghezzaMin }}>
               <ResponsiveContainer width="100%" height="100%" minHeight={320}>
                 <ComposedChart
                   data={data}
-                  margin={{ top: 22, right: 8, bottom: 4, left: 0 }}
+                  margin={{ top: 28, right: 8, bottom: 4, left: 0 }}
                   barCategoryGap="12%"
                 >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e4e7d8" />
@@ -120,7 +153,7 @@ export function AndamentoPatrimonio({
                       name === 'Totale' ? [fmtEuro(v), name] : percentuale ? [`${v}%`, name] : [fmtEuro(v), name]
                     }
                   />
-                  <Legend verticalAlign="top" align="left" iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingBottom: 8 }} />
+                  <Legend verticalAlign="top" content={(props) => <ChartLegend payload={props.payload?.filter(p => p.value !== 'Totale')} />} />
                   <Bar yAxisId="left" dataKey="Liquidità" stackId="patrimonio" fill="#4a6fa1" maxBarSize={64} />
                   <Bar yAxisId="left" dataKey="Capitale investito" stackId="patrimonio" fill="#3f6b4f" maxBarSize={64} />
                   <Bar yAxisId="left" dataKey="Fondo pensione" stackId="patrimonio" fill="#a67c3d" maxBarSize={64} />
@@ -139,6 +172,7 @@ export function AndamentoPatrimonio({
                   )}
                 </ComposedChart>
               </ResponsiveContainer>
+            </div>
             </div>
           </>
         )}
@@ -211,7 +245,7 @@ export function DettaglioMensileDrawer({
     >
       {/* Desktop: tabella completa */}
       <div className="hidden md:block overflow-x-auto">
-        <table className="min-w-full text-xs border-collapse">
+        <table className="m-cards min-w-full text-xs border-collapse">
           <thead>
             <tr>
               <th className="text-left px-3 py-2 text-gray-400 font-semibold uppercase tracking-wide sticky left-0 bg-white">Mese</th>

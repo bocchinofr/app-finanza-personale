@@ -430,7 +430,7 @@ export default function CashFlowTab({ g }: { g: Gestione }) {
 
           {/* Tabella mensile (da tablet in su): Riepilogo | Per categoria */}
           <div className="card p-0 overflow-hidden max-sm:hidden">
-            <div className="px-4 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="px-4 pt-4 pb-3 flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <p className="num-display text-sm font-semibold text-gray-900">Cash flow mensile</p>
                 <p className="text-xs text-gray-400 mt-0.5">

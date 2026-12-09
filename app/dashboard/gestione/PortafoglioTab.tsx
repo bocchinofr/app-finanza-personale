@@ -15,6 +15,7 @@ import AvvisoPrezzi from '@/components/ui/AvvisoPrezzi'
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts'
 import type { Gestione } from './useGestione'
 import { MESI_LABEL, CLASSE_LABEL, CLASSE_COLOR, fmtK, HEAT_COLORS, interpolateColor } from './useGestione'
+import ChartLegend, { useIsMobile } from '@/components/ui/ChartLegend'
 
 const CLASSE_BADGE: Record<'azionario' | 'obbligazionario' | 'altro', string> = {
   azionario: 'bg-[#3f6b4f]/10 text-[#3f6b4f]',
@@ -35,6 +36,7 @@ const HIGH_DEVIATION_SCALE_MAX = 30
 const ANAG_TH = 'py-2 px-2 text-[10px] font-semibold uppercase tracking-wide text-gray-400 bg-surface-50 border-b border-surface-200 leading-tight'
 
 export default function PortafoglioTab({ g }: { g: Gestione }) {
+  const mobile = useIsMobile()
   const [schedaMobile, setSchedaMobile] = useState<number | null>(null)
   const { setTab, movimenti, liquidita, portafoglio, portafoglioRighe, assetDettaglio, setAssetDettaglio, anno, prezziAttuali, loadingPrezzi, erroreQuote, savingSnapshot, snapshotSalvato, portafoglioStorico, soglie, profilo, showSoglieForm, setShowSoglieForm, globalSogliaMax, setGlobalSogliaMax, globalSogliaMese, setGlobalSogliaMese, draftSoglie, setDraftSoglie, savingSoglie, setSimPrefill, bannerDismissed, setBannerDismissed, bannerChiusuraDismissed, setBannerChiusuraDismissed, idPiano, showStorico, setShowStorico, pannello, setAlertInVista, assetValori, allocazioneClasse, pesoAsset, expandedAssetRow, setExpandedAssetRow, storicoNomeEsteso, setStoricoNomeEsteso, loadData, fetchPrezziAttuali, meseDaRegistrare, salvaSnapshotFineMese, applicaSoglieATutti, saveSoglie, assetClasses, valoreCaricoTotale, valoreAttualeTotale, plusminus, movimentiDaRiconciliare, usaValoreMonetario, piePortafoglio } = g
 
@@ -366,7 +368,7 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                 })()}
 
                 <div className="hidden sm:block border-t border-surface-100 mt-3 overflow-x-auto">
-                  <table className="w-full text-xs">
+                  <table className="m-cards w-full text-xs">
                     <thead>
                       <tr>
                         <th className={`${ANAG_TH} text-left pl-4`}>Asset</th>
@@ -522,7 +524,7 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                     <div>
                       <p className="text-xs text-gray-400 mb-1">Per classe di rischio</p>
-                      <ResponsiveContainer width="100%" height={220}>
+                      <ResponsiveContainer width="100%" height={mobile ? 300 : 220}>
                         <PieChart>
                           <Pie
                             data={allocazioneClasse}
@@ -537,13 +539,13 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                             ))}
                           </Pie>
                           <Tooltip formatter={(v: number) => fmtK(v)} />
-                          <Legend wrapperStyle={{ fontSize: 11 }} />
+                          <Legend content={<ChartLegend />} />
                         </PieChart>
                       </ResponsiveContainer>
                     </div>
                     <div>
                       <p className="text-xs text-gray-400 mb-1">Peso % per asset</p>
-                      <ResponsiveContainer width="100%" height={220}>
+                      <ResponsiveContainer width="100%" height={mobile ? 300 : 220}>
                         <BarChart data={pesoAsset} layout="vertical" margin={{ left: 8, right: 16 }}>
                           <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e4e7d8" />
                           <XAxis type="number" tickFormatter={v => `${v.toFixed(0)}%`} fontSize={10} />
@@ -563,7 +565,7 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                       {!usaValoreMonetario && (
                         <p className="text-[10px] text-gray-400 mb-1">Conteggio per numero di asset</p>
                       )}
-                      <ResponsiveContainer width="100%" height={220}>
+                      <ResponsiveContainer width="100%" height={mobile ? 300 : 220}>
                         <PieChart>
                           <Pie data={piePortafoglio} dataKey="value" nameKey="name" cx="50%" cy="45%"
                             outerRadius={65} innerRadius={32}
@@ -571,7 +573,7 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                             {piePortafoglio.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
                           </Pie>
                           <Tooltip formatter={(v: number) => usaValoreMonetario ? fmtK(v) : `${v} asset`} />
-                          <Legend layout="horizontal" verticalAlign="bottom" align="center" wrapperStyle={{ fontSize: 10, paddingTop: 4 }} iconSize={8} />
+                          <Legend content={<ChartLegend />} />
                         </PieChart>
                       </ResponsiveContainer>
                     </div>
@@ -648,7 +650,7 @@ export default function PortafoglioTab({ g }: { g: Gestione }) {
                   }
 
                   return (
-                    <table className="min-w-full text-xs border-collapse">
+                    <table className="m-cards min-w-full text-xs border-collapse">
                       <thead>
                         <tr>
                           <th className="text-left px-3 py-2 text-gray-400 font-semibold uppercase tracking-wide sticky left-0 bg-white z-10">

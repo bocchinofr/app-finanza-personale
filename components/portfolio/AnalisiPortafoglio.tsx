@@ -376,7 +376,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
               <div className="card !p-0 overflow-hidden">
                 <p className="num-display text-sm font-semibold text-gray-900 px-4 pt-4 pb-3">Allocazione per strumento</p>
                 <div className="overflow-x-auto border-t border-surface-100">
-                  <table className="w-full min-w-[520px]">
+                  <table className="m-cards w-full min-w-[520px]">
                     <thead>
                       <tr>
                         <th className={`${TH} pl-4`}>Asset</th>
@@ -544,7 +544,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
             title="Esposizione effettiva alle società"
             subtitle={`${lt.societa.length} società · clicca una società per vedere in quali asset è presente`}>
             <div className="overflow-x-auto -mx-1">
-                      <table className="w-full min-w-[520px]">
+                      <table className="m-cards w-full min-w-[520px]">
                         <thead className="sticky top-0 z-10">
                           <tr>
                             <th className={`${TH}`}>Società</th>

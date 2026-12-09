@@ -1,4 +1,5 @@
 'use client'
+import TabelleMobile from '@/components/ui/TabelleMobile'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
@@ -231,6 +232,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen lg:flex">
+      <TabelleMobile />
       {/* Overlay menu mobile */}
       {menuOpen && (
         <div className="lg:hidden fixed inset-0 z-40 bg-black/30 fade-in" onClick={() => setMenuOpen(false)} />

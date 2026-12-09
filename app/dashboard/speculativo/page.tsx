@@ -335,7 +335,7 @@ export default function SpeculativoPage() {
           <div className="overflow-x-auto xl:flex-1 xl:min-h-0 xl:overflow-y-auto">
             {vista === 'scenari' && (
               <>
-                <table className="w-full">
+                <table className="m-cards w-full">
                   <thead>
                     <tr>
                       <th className="table-th" />
@@ -377,7 +377,7 @@ export default function SpeculativoPage() {
             )}
 
             {vista === 'mercato' && (
-              <table className="w-full">
+              <table className="m-cards w-full">
                 <thead>
                   <tr>
                     <th className="table-th">Mercato</th><th className={TH}>Senza short</th><th className={TH}>Con short</th><th className={TH}>Differenza</th>
@@ -401,7 +401,7 @@ export default function SpeculativoPage() {
 
             {vista === 'confronto' && (
               <>
-                <table className="w-full">
+                <table className="m-cards w-full">
                   <thead>
                     <tr><th className="table-th" /><th className={TH}>A</th><th className={TH}>B</th></tr>
                   </thead>

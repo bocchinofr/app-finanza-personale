@@ -57,7 +57,7 @@ function TabellaConfronto({
   if (calc.length === 0) return <p className="text-[13px] text-gray-400">Nessun dato inserito.</p>
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[380px]">
+      <table className="m-cards w-full min-w-[380px]">
         <thead>
           <tr>
             <th className={`${TH}`}>{intestazione}</th>
@@ -406,7 +406,7 @@ export default function SimulatoreRiallocazione({
                   {tabRis === 'fiscale' && (
                     <div className="space-y-3">
                       <div className="overflow-x-auto">
-                        <table className="w-full min-w-[460px]">
+                        <table className="m-cards w-full min-w-[460px]">
                           <thead>
                             <tr>
                               <th className={`${TH}`}>Operazione</th>

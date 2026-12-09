@@ -232,7 +232,7 @@ export default function AdminPage() {
             )}
           </div>
         </div>
-        <table className="w-full table-fixed">
+        <table className="m-cards w-full table-fixed">
           <thead>
             <tr>
               <th className="table-th w-[34%]">Utente</th>

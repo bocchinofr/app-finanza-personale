@@ -13,6 +13,7 @@ import { fmtEuro, fmtPct } from '@/components/ui/KpiCard'
 import { IconSliders, IconArrowUp, IconArrowDown } from '@/components/ui/Icons'
 import type { AnnoProiezione, EsitoRicalcolo, FireParametri } from '@/lib/fireCalculations'
 import { Pill } from './FireKpis'
+import ChartLegend from '@/components/ui/ChartLegend'
 
 /** Valore compatto per tabelle: 1,23 M oltre il milione, altrimenti migliaia con punto. */
 export function euroCompatto(v: number): string {
@@ -73,7 +74,7 @@ function FireProjectionChart({ proiezione }: { proiezione: AnnoProiezione[] }) {
         <XAxis dataKey="anno" tick={{ fontSize: 11, fill: '#78716c' }} tickLine={false} axisLine={{ stroke: '#d8dcc9' }} minTickGap={28} />
         <YAxis tickFormatter={formatEuroCompact} tick={{ fontSize: 11, fill: '#78716c' }} tickLine={false} axisLine={false} width={44} />
         <Tooltip content={<CustomTooltip />} />
-        <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingTop: 6 }} />
+        <Legend content={<ChartLegend />} />
         {annoFire && (
           <ReferenceLine
             x={annoFire}
@@ -118,7 +119,7 @@ function FireTabellaPrevisionale({
         </p>
       )}
       <div className="max-h-[28rem] xl:max-h-none xl:flex-1 min-h-0 overflow-auto rounded-lg border border-surface-100">
-        <table className="w-full min-w-[640px] xl:min-w-0 xl:table-fixed border-collapse">
+        <table className="m-cards w-full min-w-[640px] xl:min-w-0 xl:table-fixed border-collapse">
           <thead className="sticky top-0 z-10">
             <tr>
               {COLONNE.map(c => (

@@ -15,7 +15,9 @@ const CATEGORIA_FONDO_PENSIONE_LEGACY = 'Fondo Pensione'
 const PAGINA = 1000
 const COLONNE_STORICO_BASE = 'anno, fonte, patrimonio_totale, fondo_pensione, capitale_investito, liquidita, entrate, uscite'
 // plus_minus richiede la migrazione add_plus_minus_storico_annuale.sql: se manca si ripiega sulle colonne base
-const COLONNE_STORICO = `${COLONNE_STORICO_BASE}, plus_minus`
+const COLONNE_STORICO = `${COLONNE_STORICO_BASE}, plus_minus, versato`
+// versato richiede add_versato_storico_annuale.sql: se manca si ripiega sulle colonne precedenti
+const COLONNE_STORICO_SENZA_VERSATO = `${COLONNE_STORICO_BASE}, plus_minus`
 
 export type MovimentoLight = Pick<Movimento, 'anno' | 'mese' | 'categoria' | 'entrate' | 'uscite' | 'portafoglio_id'>
 type LiquiditaLight = Pick<Liquidita, 'anno' | 'mese' | 'saldo'>
@@ -34,6 +36,13 @@ export interface StoricoManuale {
   entrate: number
   uscite: number
   plus_minus: number | null
+  versato: number | null
+}
+
+/** Valori in tempo reale (quelli dei KPI) che sostituiscono il calcolato per l'anno in corso. */
+export interface ValoriLive {
+  patrimonio: number // liquidità + investimenti a mercato + fondo pensione
+  plusMinus: number // investimenti + interessi fondo
 }
 
 export type Colonna = 'patrimonio' | 'fondo' | 'capitale' | 'liquidita' | 'entrate' | 'uscite'
@@ -47,6 +56,7 @@ export interface RigaAnnuale {
   inArchivio: boolean // esiste una riga in storico_annuale per quest'anno (anche se si mostra il calcolato)
   valori: Record<Colonna, number>
   plusMinus: number | null // plus/minus a fine anno: investimenti (snapshot) + interessi fondo; null se senza snapshot
+  versato: number | null // versamenti netti in investimenti nell'anno (uscite - entrate INVESTIMENTI); null se non disponibile
   variazioni: Record<Colonna, number | null> // % vs anno precedente
 }
 
@@ -86,7 +96,8 @@ export function costruisciRighe(
   assetInvestiti: AssetPortafoglio[],
   manuali: StoricoManuale[],
   annoCorrente: number,
-  snapshot: SnapshotLight[] = []
+  snapshot: SnapshotLight[] = [],
+  opzioni: { caricoAttuale?: number; live?: ValoriLive } = {}
 ): RigaAnnuale[] {
   // Anni con dati dettagliati. Per gli anni passati (< annoCorrente) vince sempre storico_annuale;
   // l'anno in corso resta calcolato (la riga manuale vale solo se non ci sono dati dettagliati).
@@ -148,6 +159,13 @@ export function costruisciRighe(
       .reduce((s, m) => s + (m[campo] ?? 0), 0)
   }
 
+  // Versato nell'anno: movimenti INVESTIMENTI (uscite = versamenti, entrate = disinvestimenti), netto
+  function versatoAnno(anno: number, fineMeseIdx: number): number {
+    return movimenti
+      .filter(m => m.anno === anno && idxMese(m.mese) <= fineMeseIdx && m.categoria === 'INVESTIMENTI')
+      .reduce((s, m) => s + (m.uscite ?? 0) - (m.entrate ?? 0), 0)
+  }
+
   // Plus/minus a fine anno = somma plus_minus degli snapshot dell'ultimo mese registrato
   // + interessi del fondo pensione di quel mese (stessa logica del KPI Plus/minus).
   function plusMinusAnno(anno: number, fineMeseIdx: number): number | null {
@@ -181,9 +199,11 @@ export function costruisciRighe(
     } else {
       const liq = saldoFineAnno(liquidita, anno)
       const fon = saldoFineAnno(fondo, anno)
-      const cap = capitaleA(anno, ultimoIdx)
+      // Anno in corso: capitale = carico attuale del portafoglio (come il KPI), non la ricostruzione
+      const inCorso = anno === annoCorrente
+      const cap = inCorso && opzioni.caricoAttuale != null ? opzioni.caricoAttuale : capitaleA(anno, ultimoIdx)
       valori = {
-        patrimonio: liq + fon + cap,
+        patrimonio: inCorso && opzioni.live ? opzioni.live.patrimonio : liq + fon + cap,
         fondo: fon,
         capitale: cap,
         liquidita: liq,
@@ -210,7 +230,10 @@ export function costruisciRighe(
       manuale: !!man,
       fonte: man ? man.fonte : null,
       inArchivio: !!inArch,
-      plusMinus: man ? man.plus_minus : plusMinusAnno(anno, ultimoIdx),
+      plusMinus: man ? man.plus_minus
+        : anno === annoCorrente && opzioni.live ? opzioni.live.plusMinus
+        : plusMinusAnno(anno, ultimoIdx),
+      versato: man ? man.versato : versatoAnno(anno, ultimoIdx),
       valori,
       variazioni: {
         patrimonio: varPct(valori.patrimonio, prec ? prec.valori.patrimonio : null),
@@ -237,13 +260,16 @@ function rigaStorico(r: Record<string, unknown>): StoricoManuale {
     entrate: Number(r.entrate) || 0,
     uscite: Number(r.uscite) || 0,
     plus_minus: r.plus_minus == null ? null : Number(r.plus_minus),
+    versato: r.versato == null ? null : Number(r.versato),
   }
 }
 
 async function leggiStorico(supabase: Supabase, userId: string) {
-  const r = await supabase.from('storico_annuale').select(COLONNE_STORICO).eq('user_id', userId)
-  if (!r.error) return r
-  // Colonna plus_minus non ancora migrata: riprova senza
+  for (const colonne of [COLONNE_STORICO, COLONNE_STORICO_SENZA_VERSATO]) {
+    const r = await supabase.from('storico_annuale').select(colonne).eq('user_id', userId)
+    if (!r.error) return r
+  }
+  // Colonne extra non ancora migrate: riprova con le sole base
   return supabase.from('storico_annuale').select(COLONNE_STORICO_BASE).eq('user_id', userId)
 }
 
@@ -251,7 +277,7 @@ async function leggiStorico(supabase: Supabase, userId: string) {
 export async function caricaRigheAnnuali(
   supabase: Supabase,
   userId: string,
-  opzioni: { ignoraStorico?: boolean } = {}
+  opzioni: { ignoraStorico?: boolean; live?: ValoriLive } = {}
 ): Promise<RigaAnnuale[]> {
   const [liquidita, fondo, movimenti, portRes, storRes, snapshot] = await Promise.all([
     fetchTutte<LiquiditaLight>((da, a) =>
@@ -278,12 +304,17 @@ export async function caricaRigheAnnuali(
   // Se la tabella non esiste o la query fallisce, la vista resta quella calcolata
   const manuali = storRes.error ? [] : ((storRes.data ?? []) as unknown as Record<string, unknown>[]).map(rigaStorico)
 
-  return costruisciRighe(liquidita, fondo, movimenti, assetInvestiti, manuali, new Date().getFullYear(), snapshot)
+  const caricoAttuale = assetInvestiti.reduce((s, a) => {
+    const { quantita, prezzoCarico } = statoAttuale(a)
+    return s + prezzoCarico * quantita
+  }, 0)
+  return costruisciRighe(liquidita, fondo, movimenti, assetInvestiti, manuali, new Date().getFullYear(), snapshot,
+    { caricoAttuale, live: opzioni.live })
 }
 
 /** Congela in storico_annuale i totali calcolati di un anno (sovrascrive la riga esistente). */
-export async function congelaAnno(supabase: Supabase, userId: string, anno: number): Promise<void> {
-  const righe = await caricaRigheAnnuali(supabase, userId, { ignoraStorico: true })
+export async function congelaAnno(supabase: Supabase, userId: string, anno: number, live?: ValoriLive): Promise<void> {
+  const righe = await caricaRigheAnnuali(supabase, userId, { ignoraStorico: true, live })
   const r = righe.find(x => x.anno === anno)
   if (!r) throw new Error(`Nessun dato del ${anno} da salvare.`)
   const base = {
@@ -298,7 +329,10 @@ export async function congelaAnno(supabase: Supabase, userId: string, anno: numb
     uscite: r.valori.uscite,
   }
   let { error } = await supabase.from('storico_annuale')
-    .upsert({ ...base, plus_minus: r.plusMinus }, { onConflict: 'user_id,anno' })
+    .upsert({ ...base, plus_minus: r.plusMinus, versato: r.versato }, { onConflict: 'user_id,anno' })
+  // Colonna versato non ancora migrata: salva senza
+  if (error) ({ error } = await supabase.from('storico_annuale')
+    .upsert({ ...base, plus_minus: r.plusMinus }, { onConflict: 'user_id,anno' }))
   // Colonna plus_minus non ancora migrata: salva comunque i totali
   if (error) ({ error } = await supabase.from('storico_annuale').upsert(base, { onConflict: 'user_id,anno' }))
   if (error) throw new Error(error.message)

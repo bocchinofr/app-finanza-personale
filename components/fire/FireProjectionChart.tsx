@@ -13,6 +13,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import type { AnnoProiezione } from "@/lib/fireCalculations";
+import ChartLegend from '@/components/ui/ChartLegend'
 
 interface FireProjectionChartProps {
   proiezione: AnnoProiezione[];
@@ -75,7 +76,7 @@ export default function FireProjectionChart({ proiezione }: FireProjectionChartP
             width={48}
           />
           <Tooltip content={<CustomTooltip />} />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
+          <Legend content={<ChartLegend />} />
           {annoFire && (
             <ReferenceLine
               x={annoFire}

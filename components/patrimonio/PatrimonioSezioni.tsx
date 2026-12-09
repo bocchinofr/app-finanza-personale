@@ -16,6 +16,7 @@ import InfoBox from '@/components/ui/InfoBox'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import { IconTable, IconChevronDown } from '@/components/ui/Icons'
 import PatrimonioAnnuale from '@/components/PatrimonioAnnuale'
+import ChartLegend from '@/components/ui/ChartLegend'
 
 // ─── Andamento (grafico) ─────────────────────────────────────────
 
@@ -120,7 +121,7 @@ export function AndamentoPatrimonio({
                       name === 'Totale' ? [fmtEuro(v), name] : percentuale ? [`${v}%`, name] : [fmtEuro(v), name]
                     }
                   />
-                  <Legend verticalAlign="top" align="left" iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingBottom: 8 }} />
+                  <Legend verticalAlign="top" content={<ChartLegend />} />
                   <Bar yAxisId="left" dataKey="Liquidità" stackId="patrimonio" fill="#4a6fa1" maxBarSize={64} />
                   <Bar yAxisId="left" dataKey="Capitale investito" stackId="patrimonio" fill="#3f6b4f" maxBarSize={64} />
                   <Bar yAxisId="left" dataKey="Fondo pensione" stackId="patrimonio" fill="#a67c3d" maxBarSize={64} />

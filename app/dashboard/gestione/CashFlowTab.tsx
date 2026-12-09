@@ -7,6 +7,7 @@ import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, Legend, Resp
 import type { Gestione } from './useGestione'
 import CashFlowMobile from './CashFlowMobile'
 import { MESI_LABEL, fmtK, BAR_COLORS, HEAT_COLORS, interpolateColor } from './useGestione'
+import ChartLegend, { useIsMobile } from '@/components/ui/ChartLegend'
 
 function fmtShort(n: number) {
   if (Math.abs(n) >= 1000) return `€${(n/1000).toFixed(1)}k`
@@ -391,6 +392,7 @@ function DonutDistribuzione({ titolo, sottotitolo, data, shades, totale }: {
 }
 
 export default function CashFlowTab({ g }: { g: Gestione }) {
+  const mobile = useIsMobile()
   const { showHeatmap, setShowHeatmap, cfConfronto, setCfConfronto, cfGrafico, setCfGrafico, anno, storicoAnnoPrec, mesiPresenti, cfEntrate, cfUscite, cfInv, cfTotIn, cfTotOut, cfTotInv, cfRisparmio, entrateTotals, usciteTotals, invTotals, ytdIn, ytdOut, ytdInv, ytdRisp, nMesi, mediaEntrateMensili, mediaUsciteMensili, pctInvestitoSuEntrate, savingRate, pctRisparmioMensile, pctRisparmioMediaMensile, pctInvestitoMensile, pctInvestitoMediaMensile, entratePrecMedia, rispPrecMedia, investPrecMedia, pctRisparmioPrecTotale, pctRisparmioPrecMedia, pctInvestitoPrecTotale, pctInvestitoPrecMedia, periodoCf, cfColSpan, miniVar, lineData, lineSeries, pieData, allUsciteCats, pieDataEntrate, barData } = g
 
   return (
@@ -570,13 +572,13 @@ export default function CashFlowTab({ g }: { g: Gestione }) {
                 </>
               )}
               {cfGrafico === 'spese' && (
-                <ResponsiveContainer width="100%" height={340}>
+                <ResponsiveContainer width="100%" height={mobile ? 440 : 340}>
                   <BarChart data={barData} margin={{ top: 4, right: 8, bottom: 4, left: 0 }} barGap={2} barCategoryGap="20%">
                     <CartesianGrid strokeDasharray="3 3" stroke="#f0f2f5" vertical={false} />
                     <XAxis dataKey="mese" tick={{ fontSize: 11 }} />
                     <YAxis tick={{ fontSize: 11 }} tickFormatter={v => fmtShort(v)} />
                     <Tooltip content={<SpeseCategoriaTooltip />} wrapperStyle={{ zIndex: 50 }} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    <Legend content={<ChartLegend />} />
                     {allUsciteCats.map((cat, i) => (
                       <Bar key={cat} dataKey={cat} fill={BAR_COLORS.categorie[i % BAR_COLORS.categorie.length]} radius={[4, 4, 0, 0]} />
                     ))}

@@ -1,13 +1,18 @@
+// app/api/correlazione/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { TICKER_VALIDO, nonAutorizzato, utenteCorrente } from '@/lib/apiAuth'
 
 export const dynamic = 'force-dynamic'
 
-// Rendimenti giornalieri a 1 anno, indicizzati per giorno (UTC) per allineare borse diverse.
-async function serieRendimenti(ticker: string): Promise<Map<number, number> | null> {
+const CAMBIO = 'EUR=X' // quanti euro vale un dollaro
+const MIN_SETTIMANE = 30
+
+// Ultima chiusura di ogni settimana (lunedì-domenica) su 2 anni.
+// La base settimanale riduce il rumore dovuto agli orari di chiusura diversi.
+async function chiusureSettimanali(ticker: string): Promise<Map<number, number> | null> {
   try {
     const res = await fetch(
-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=1y`,
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=2y`,
       { headers: { 'User-Agent': 'Mozilla/5.0' } }
     )
     if (!res.ok) return null
@@ -16,75 +21,87 @@ async function serieRendimenti(ticker: string): Promise<Map<number, number> | nu
     const ts: number[] = r?.timestamp ?? []
     const cl: (number | null)[] = r?.indicators?.quote?.[0]?.close ?? []
     const out = new Map<number, number>()
-    let prev: number | null = null
-    for (let i = 0; i < ts.length; i++) {
+    ts.forEach((t, i) => {
       const c = cl[i]
-      if (c == null) continue
-      if (prev !== null) out.set(Math.floor(ts[i] / 86400), c / prev - 1)
-      prev = c
-    }
+      if (c != null && c > 0) out.set(Math.floor((Math.floor(t / 86400) + 3) / 7), c)
+    })
     return out
   } catch {
     return null
   }
 }
 
-// GET /api/correlazione?strumento=XYZ&long=AAA:12000,BBB:8000
+function rendimenti(chiusure: Map<number, number>): Map<number, number> {
+  const out = new Map<number, number>()
+  for (const [sett, c] of chiusure) {
+    const prima = chiusure.get(sett - 1)
+    if (prima) out.set(sett, c / prima - 1)
+  }
+  return out
+}
+
+const media = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length
+
+// Regressione a due fattori: y = a + beta * principale + gamma * cambio
+function regressione(y: Map<number, number>, x: Map<number, number>, f: Map<number, number>) {
+  const righe: [number, number, number][] = []
+  for (const [s, ry] of y) {
+    const rx = x.get(s)
+    const rf = f.get(s)
+    if (rx !== undefined && rf !== undefined) righe.push([ry, rx, rf])
+  }
+  const n = righe.length
+  if (n < MIN_SETTIMANE) return null
+  const [my, mx, mf] = [0, 1, 2].map(i => media(righe.map(r => r[i])))
+  let sxx = 0, sff = 0, sxf = 0, sxy = 0, sfy = 0, syy = 0
+  for (const [ry, rx, rf] of righe) {
+    const dy = ry - my, dx = rx - mx, df = rf - mf
+    sxx += dx * dx; sff += df * df; sxf += dx * df
+    sxy += dx * dy; sfy += df * dy; syy += dy * dy
+  }
+  const det = sxx * sff - sxf * sxf
+  if (det <= sxx * sff * 1e-6 || syy === 0) return null
+  const beta = (sff * sxy - sxf * sfy) / det
+  const gamma = (sxx * sfy - sxf * sxy) / det
+  const r2 = Math.max(0, Math.min(1, (beta * sxy + gamma * sfy) / syy))
+  return { beta, gamma, r2, n }
+}
+
+// GET /api/correlazione?main=AAA&inverso=BBB&altri=CCC,DDD
 export async function GET(req: NextRequest) {
   if (!(await utenteCorrente())) return nonAutorizzato()
 
-  const strumento = req.nextUrl.searchParams.get('strumento')
-  const longParam = req.nextUrl.searchParams.get('long')
-  if (!strumento || !longParam || !TICKER_VALIDO.test(strumento)) {
+  const principale = req.nextUrl.searchParams.get('main') ?? ''
+  const inverso = req.nextUrl.searchParams.get('inverso') ?? ''
+  if (!TICKER_VALIDO.test(principale) || !TICKER_VALIDO.test(inverso)) {
     return NextResponse.json({ error: 'Parametri mancanti o non validi' }, { status: 400 })
   }
+  const altri = [...new Set((req.nextUrl.searchParams.get('altri') ?? '').split(','))]
+    .filter(t => t !== principale && TICKER_VALIDO.test(t))
+    .slice(0, 25)
 
-  const pesi = longParam
-    .split(',')
-    .map(s => s.split(':'))
-    .map(([t, v]) => ({ ticker: (t ?? '').trim(), peso: Number(v) }))
-    .filter(x => TICKER_VALIDO.test(x.ticker) && x.peso > 0)
-    .slice(0, 8)
-  if (pesi.length === 0) return NextResponse.json({ error: 'Nessun long valido' }, { status: 400 })
+  const [cMain, cInv, cFx, ...cAltri] = await Promise.all(
+    [principale, inverso, CAMBIO, ...altri].map(chiusureSettimanali)
+  )
+  if (!cMain) return NextResponse.json({ error: `Storico non disponibile per ${principale}` }, { status: 404 })
+  if (!cInv) return NextResponse.json({ error: `Strumento non trovato: ${inverso}` }, { status: 404 })
+  if (!cFx) return NextResponse.json({ error: 'Cambio non disponibile, riprova' }, { status: 502 })
 
-  const [serieStr, ...serieLong] = await Promise.all([
-    serieRendimenti(strumento),
-    ...pesi.map(p => serieRendimenti(p.ticker)),
-  ])
-  if (!serieStr) return NextResponse.json({ error: 'Strumento non trovato' }, { status: 404 })
+  const rMain = rendimenti(cMain)
+  const rFx = rendimenti(cFx)
+  const regInv = regressione(rendimenti(cInv), rMain, rFx)
+  if (!regInv) return NextResponse.json({ error: 'Storico insufficiente per la coppia' }, { status: 422 })
 
-  const pesoTot = pesi.reduce((s, p) => s + p.peso, 0)
-  const xs: number[] = []
-  const ys: number[] = []
-  for (const [giorno, rStr] of serieStr) {
-    let somma = 0
-    let pesoDisp = 0
-    pesi.forEach((p, i) => {
-      const r = serieLong[i]?.get(giorno)
-      if (r !== undefined) {
-        somma += r * p.peso
-        pesoDisp += p.peso
-      }
-    })
-    if (pesoDisp / pesoTot < 0.5) continue
-    xs.push(somma / pesoDisp) // rendimento paniere long
-    ys.push(rStr) // rendimento strumento
-  }
+  const v = [...rMain.values()]
+  const m = media(v)
+  const sigma = Math.sqrt((v.reduce((s, r) => s + (r - m) ** 2, 0) / (v.length - 1)) * 52)
 
-  const n = xs.length
-  if (n < 30) return NextResponse.json({ error: 'Storico insufficiente' }, { status: 422 })
-
-  const mx = xs.reduce((a, b) => a + b, 0) / n
-  const my = ys.reduce((a, b) => a + b, 0) / n
-  let cov = 0
-  let vx = 0
-  let vy = 0
-  for (let i = 0; i < n; i++) {
-    cov += (xs[i] - mx) * (ys[i] - my)
-    vx += (xs[i] - mx) ** 2
-    vy += (ys[i] - my) ** 2
-  }
-  if (vx === 0 || vy === 0) return NextResponse.json({ error: 'Dati piatti' }, { status: 422 })
-
-  return NextResponse.json({ corr: cov / Math.sqrt(vx * vy), beta: cov / vx, n })
+  return NextResponse.json({
+    inverso: regInv,
+    sigma,
+    altri: Object.fromEntries(altri.map((t, i) => {
+      const c = cAltri[i]
+      return [t, c ? regressione(rendimenti(c), rMain, rFx) : null]
+    })),
+  })
 }

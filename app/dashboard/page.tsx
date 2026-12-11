@@ -7,6 +7,7 @@ import type { AnnoProiezione } from '@/lib/fireCalculations'
 import { useAnno } from '@/lib/AnnoContext'
 import KpiCard from '@/components/ui/KpiCard'
 import InfoBox from '@/components/ui/InfoBox'
+import DettaglioInvestimenti from '@/components/DettaglioInvestimenti'
 import AvvisoPrezzi from '@/components/ui/AvvisoPrezzi'
 import StressCreditoCard from '@/components/patrimonio/StressCreditoCard'
 import RisparmioFireCard from '@/components/patrimonio/RisparmioFireCard'
@@ -48,6 +49,7 @@ export default function PatrimonioPage() {
   const [vista, setVista] = useState<VistaPatrimonio>('mensile')
   const [drawerAperto, setDrawerAperto] = useState(false)
   const [meseEvidenziato, setMeseEvidenziato] = useState<string | null>(null)
+  const [meseCapitale, setMeseCapitale] = useState<string | null>(null)
   const [colonnaEvidenziata, setColonnaEvidenziata] = useState<ColonnaEvidenziata>(null)
 
   useEffect(() => {
@@ -559,7 +561,23 @@ export default function PatrimonioPage() {
         rows={riepilogoRows}
         mese={meseEvidenziato}
         colonna={colonnaEvidenziata}
+        onCapitale={setMeseCapitale}
       />
+      {meseCapitale && (() => {
+        const idx = MESI.findIndex(m => MESI_LABEL[m] === meseCapitale)
+        const ids = new Set(assetInvestiti.map(a => a.id))
+        return (
+          <DettaglioInvestimenti
+            titolo="Capitale investito"
+            sottotitolo={`A fine ${meseCapitale} ${anno}`}
+            onClose={() => setMeseCapitale(null)}
+            assets={assetInvestiti}
+            valori={assetInvestiti.map((a, i) => ({ id: a.id, valore: capitalePerAssetPerMese[i][idx] }))}
+            movimenti={movimenti.filter(m => ids.has(m.portafoglio_id ?? '') && MESI.indexOf(m.mese as Mese) <= idx)}
+            meseEvidenziato={MESI[idx]}
+          />
+        )
+      })()}
     </div>
   )
 }

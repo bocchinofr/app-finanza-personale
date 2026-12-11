@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { createClient } from '@/lib/supabase'
 import { AssetPortafoglio, Liquidita, MESI, statoAttuale } from '@/types/index'
 import {
-  AnalisiCoppia, K_MINIMO, Posizione, Scenario,
+  Affidabilita, AnalisiCoppia, K_MINIMO, Posizione, Scenario, affidabilita,
   calcolaScenario, capitaleCopertura, intensita,
 } from '@/lib/speculativoCalculations'
 import { fmtEuro, fmtSigned } from '@/components/ui/KpiCard'
@@ -20,6 +20,11 @@ interface Dati { disponibile: number; senzaTicker: number; assets: Posizione[] }
 
 const CHIAVE = 'short-complementari'
 const RIGHE_VISIBILI = 3
+const TINTA: Record<Affidabilita, string> = {
+  alta: 'bg-green-50 text-green-700',
+  media: 'bg-amber-50 text-amber-700',
+  bassa: 'bg-surface-100 text-gray-500',
+}
 
 const pct = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1).replace('.', ',')}%`
 const dec = (v: number) => v.toFixed(2).replace('.', ',')
@@ -385,7 +390,12 @@ export default function SpeculativoPage() {
               if (!a || !b) return null
               return (
                 <tr key={t}>
-                  <td className="table-td !text-left font-sans">{a.nome}</td>
+                  <td className="table-td !text-left font-sans">
+                    {a.nome}
+                    <span className={`mt-1 block w-fit rounded-full px-2 py-0.5 text-[10px] font-medium ${TINTA[affidabilita(a.r2)]}`}>
+                      Affidabilità {affidabilita(a.r2)} · {Math.round(a.r2 * 100)}%
+                    </span>
+                  </td>
                   <td className="table-td !text-right font-mono">{dec(a.beta)}</td>
                   <td className="table-td !text-right font-mono">{dec(a.gamma)}</td>
                   <td className="table-td !text-right font-mono">{fmtSigned(a.effetto)}</td>
@@ -395,7 +405,7 @@ export default function SpeculativoPage() {
             })}
           </tbody>
         </table>
-        <p className="mt-3 text-[11px] text-gray-400">Relazioni storiche: nei ribassi forti possono cambiare.</p>
+        <p className="mt-3 text-[11px] text-gray-400">Affidabilità = quota dei movimenti passati spiegata dalla stima: alta da 70%, media da 40%, bassa sotto. Con beta vicino a zero (es. obbligazionari) è normale che sia bassa. Nei ribassi forti le relazioni possono cambiare.</p>
       </Drawer>
     </div>
   )

@@ -16,7 +16,7 @@ export interface AnalisiCoppia {
 
 export interface Posizione { ticker: string; nome: string; valore: number }
 
-export interface RigaEffetto { ticker: string; nome: string; beta: number; gamma: number; effetto: number }
+export interface RigaEffetto { ticker: string; nome: string; beta: number; gamma: number; r2: number; effetto: number }
 
 export interface Scenario {
   mercato: number // movimento stimato dell'ETF principale (frazione)
@@ -26,6 +26,11 @@ export interface Scenario {
   senzaShort: number
   netto: number
 }
+
+export type Affidabilita = 'alta' | 'media' | 'bassa'
+
+/** Quanto la relazione storica spiega i movimenti dell'ETF (R²). */
+export const affidabilita = (r2: number): Affidabilita => (r2 >= 0.7 ? 'alta' : r2 >= 0.4 ? 'media' : 'bassa')
 
 /** Sotto questa intensità lo strumento non si comporta da inverso del tuo ETF. */
 export const K_MINIMO = 0.3
@@ -57,7 +62,7 @@ export function calcolaScenario(p: {
   const altri: RigaEffetto[] = p.altri.flatMap(x => {
     const s = p.analisi.altri[x.ticker]
     if (!s) return []
-    return [{ ticker: x.ticker, nome: x.nome, beta: s.beta, gamma: s.gamma, effetto: x.valore * (s.beta * mercato + s.gamma * p.dollaro) }]
+    return [{ ticker: x.ticker, nome: x.nome, beta: s.beta, gamma: s.gamma, r2: s.r2, effetto: x.valore * (s.beta * mercato + s.gamma * p.dollaro) }]
   })
   const short = p.capitale * p.rendimentoShort
   const principale = p.principale.valore * mercato

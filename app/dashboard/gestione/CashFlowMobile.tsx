@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import Drawer from '@/components/ui/Drawer'
 import InfoBox from '@/components/ui/InfoBox'
-import { InvestimentiPeriodo } from '@/components/DettaglioInvestimenti'
+import { PeriodoCashFlow, type TipoCashFlow } from '@/components/DettaglioInvestimenti'
 import type { Gestione } from './useGestione'
 import { MESI_LABEL, fmtK } from './useGestione'
 
@@ -25,7 +25,7 @@ export default function CashFlowMobile({ g }: { g: Gestione }) {
   const [scelta, setScelta] = useState<number | null>(null)
   const [voce, setVoce] = useState<Voce | null>(null)
 
-  const [dettaglioInv, setDettaglioInv] = useState(false)
+  const [dettaglio, setDettaglio] = useState<TipoCashFlow | null>(null)
   const ultimo = mesiPresenti.length - 1
   const i = scelta == null || scelta > ultimo ? ultimo : scelta
   const annuale = i < 0
@@ -61,10 +61,10 @@ export default function CashFlowMobile({ g }: { g: Gestione }) {
       <div className="grid grid-cols-2 gap-px bg-surface-100">
         {totali.map(t => (
           <div key={t.label} className="bg-white px-3 py-2"
-            onClick={t.label === 'Investimenti' ? () => setDettaglioInv(true) : undefined}>
+            onClick={t.label === 'Risparmio' ? undefined : () => setDettaglio(t.label.toLowerCase() as TipoCashFlow)}>
             <p className="text-[11px] text-gray-400">{t.label}</p>
             <p className={`num-display text-base font-semibold ${t.cls}`}>{fmtK(t.v)}</p>
-            {t.label === 'Investimenti' && <button type="button" className="text-[11px] text-brand-600 underline">Conti e movimenti</button>}
+            {t.label !== 'Risparmio' && <button type="button" className="text-[11px] text-brand-600 underline">Dettaglio</button>}
           </div>
         ))}
       </div>
@@ -103,7 +103,7 @@ export default function CashFlowMobile({ g }: { g: Gestione }) {
         )
       })}
 
-      {dettaglioInv && <InvestimentiPeriodo movimenti={g.movimenti} anno={anno} mese={annuale ? null : mese} onClose={() => setDettaglioInv(false)} />}
+      {dettaglio && <PeriodoCashFlow tipo={dettaglio} movimenti={g.movimenti} anno={anno} mese={annuale ? null : mese} onClose={() => setDettaglio(null)} />}
 
       {voce && (() => {
         const max = Math.max(1, ...mesiPresenti.map(m => Math.abs(voce.vals[m] ?? 0)))

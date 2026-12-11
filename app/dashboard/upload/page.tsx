@@ -196,8 +196,8 @@ function UploadPageInner() {
   }
 
   // Chiave "naturale" di un movimento, usata per riconoscere la stessa riga tra
-  // un sync e l'altro senza affidarsi all'id. Non include mese/componente perché
-  // derivati da data_operazione/categoria e quindi ridondanti.
+  // un sync e l'altro senza affidarsi all'id. Componente e sottocategoria restano fuori
+  // dalla chiave: se cambiano nel foglio vengono aggiornati sulla riga esistente.
   function chiaveMovimento(m: Movimento): string {
     const round2 = (n: number) => Math.round((n || 0) * 100) / 100
     return [
@@ -228,14 +228,22 @@ function UploadPageInner() {
     }
 
     const daInserire: Movimento[] = []
+    const daAggiornare: { id: string; componente: string; sottocategoria: string }[] = []
+    const norm = (v?: string) => (v ?? '').trim()
     for (const m of movimentiFoglio) {
-      const k = chiaveMovimento(m)
-      const arr = esistentiPerChiave.get(k)
-      if (arr && arr.length > 0) {
-        arr.shift() // già presente in DB con la stessa chiave: non toccarla
-      } else {
-        daInserire.push(m)
+      const arr = esistentiPerChiave.get(chiaveMovimento(m))
+      if (!arr?.length) { daInserire.push(m); continue }
+      // Righe identiche di componenti diversi: abbina prima quella con lo stesso componente
+      const idx = Math.max(0, arr.findIndex(r => norm(r.componente) === norm(m.componente)))
+      const [r] = arr.splice(idx, 1)
+      // riconciliato e portafoglio_id non vengono toccati
+      if (r.id && (norm(r.componente) !== norm(m.componente) || norm(r.sottocategoria) !== norm(m.sottocategoria))) {
+        daAggiornare.push({ id: r.id, componente: m.componente, sottocategoria: m.sottocategoria })
       }
+    }
+    for (const { id, ...campi } of daAggiornare) {
+      const { error } = await supabase.from('movimenti').update(campi).eq('id', id)
+      if (error) throw error
     }
 
     // Ciò che resta nella mappa non è più presente nel foglio: rimosso.

@@ -7,7 +7,7 @@ import SegmentedControl from '@/components/ui/SegmentedControl'
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts'
 import type { Gestione } from './useGestione'
 import CashFlowMobile from './CashFlowMobile'
-import { InvestimentiPeriodo } from '@/components/DettaglioInvestimenti'
+import { PeriodoCashFlow, type TipoCashFlow } from '@/components/DettaglioInvestimenti'
 import { MESI_LABEL, fmtK, BAR_COLORS, HEAT_COLORS, interpolateColor } from './useGestione'
 import ChartLegend, { useIsMobile } from '@/components/ui/ChartLegend'
 
@@ -397,7 +397,7 @@ function DonutDistribuzione({ titolo, sottotitolo, data, shades, totale }: {
 
 export default function CashFlowTab({ g }: { g: Gestione }) {
   const mobile = useIsMobile()
-  const [dettaglioInv, setDettaglioInv] = useState<{ mese: string | null } | null>(null)
+  const [dettaglioInv, setDettaglioInv] = useState<{ tipo: TipoCashFlow; mese: string | null } | null>(null)
   const { showHeatmap, setShowHeatmap, cfConfronto, setCfConfronto, cfGrafico, setCfGrafico, anno, storicoAnnoPrec, mesiPresenti, cfEntrate, cfUscite, cfInv, cfTotIn, cfTotOut, cfTotInv, cfRisparmio, entrateTotals, usciteTotals, invTotals, ytdIn, ytdOut, ytdInv, ytdRisp, nMesi, mediaEntrateMensili, mediaUsciteMensili, pctInvestitoSuEntrate, savingRate, pctRisparmioMensile, pctRisparmioMediaMensile, pctInvestitoMensile, pctInvestitoMediaMensile, entratePrecMedia, rispPrecMedia, investPrecMedia, pctRisparmioPrecTotale, pctRisparmioPrecMedia, pctInvestitoPrecTotale, pctInvestitoPrecMedia, periodoCf, cfColSpan, miniVar, lineData, lineSeries, pieData, allUsciteCats, pieDataEntrate, barData } = g
 
   return (
@@ -494,11 +494,13 @@ export default function CashFlowTab({ g }: { g: Gestione }) {
                 <tbody>
                   {!showHeatmap ? (
                     <>
-                      <CfTotRow label="Totale entrate" tone="green" prec={storicoAnnoPrec['TOTALE_ENTRATE']} valori={cfTotIn} totale={ytdIn} media={mediaEntrateMensili} anno={anno} />
-                      <CfTotRow label="Totale uscite" tone="red" prec={storicoAnnoPrec['TOTALE_USCITE']} valori={cfTotOut} totale={ytdOut} media={mediaUsciteMensili} anno={anno} />
+                      <CfTotRow label="Totale entrate" tone="green" prec={storicoAnnoPrec['TOTALE_ENTRATE']} valori={cfTotIn} totale={ytdIn} media={mediaEntrateMensili} anno={anno}
+                        onCella={i => setDettaglioInv({ tipo: 'entrate', mese: i == null ? null : mesiPresenti[i] })} />
+                      <CfTotRow label="Totale uscite" tone="red" prec={storicoAnnoPrec['TOTALE_USCITE']} valori={cfTotOut} totale={ytdOut} media={mediaUsciteMensili} anno={anno}
+                        onCella={i => setDettaglioInv({ tipo: 'uscite', mese: i == null ? null : mesiPresenti[i] })} />
                       {invTotals.length > 0 && (
                         <CfTotRow label="Totale investimenti" tone="blue" prec={storicoAnnoPrec['TOTALE_INVESTIMENTI']} valori={cfTotInv} totale={ytdInv} media={ytdInv / nMesi} anno={anno}
-                          onCella={i => setDettaglioInv({ mese: i == null ? null : mesiPresenti[i] })} />
+                          onCella={i => setDettaglioInv({ tipo: 'investimenti', mese: i == null ? null : mesiPresenti[i] })} />
                       )}
                       <CfTotRow label="Risparmio netto" tone="risp" prec={storicoAnnoPrec['RISPARMIO_NETTO']} valori={cfRisparmio} totale={ytdRisp} media={ytdRisp / nMesi} anno={anno} />
                       <CfPctRow label="% risparmio del mese" precMedia={pctRisparmioPrecMedia} precTot={pctRisparmioPrecTotale}
@@ -601,7 +603,7 @@ export default function CashFlowTab({ g }: { g: Gestione }) {
             </div>
           </div>
         </div>
-        {dettaglioInv && <InvestimentiPeriodo movimenti={g.movimenti} anno={anno} mese={dettaglioInv.mese} onClose={() => setDettaglioInv(null)} />}
+        {dettaglioInv && <PeriodoCashFlow tipo={dettaglioInv.tipo} movimenti={g.movimenti} anno={anno} mese={dettaglioInv.mese} onClose={() => setDettaglioInv(null)} />}
     </>
   )
 }

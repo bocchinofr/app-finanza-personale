@@ -7,7 +7,7 @@ import type { AnnoProiezione } from '@/lib/fireCalculations'
 import { useAnno } from '@/lib/AnnoContext'
 import KpiCard from '@/components/ui/KpiCard'
 import InfoBox from '@/components/ui/InfoBox'
-import DettaglioInvestimenti from '@/components/DettaglioInvestimenti'
+import DettaglioInvestimenti, { DettaglioSaldi } from '@/components/DettaglioInvestimenti'
 import AvvisoPrezzi from '@/components/ui/AvvisoPrezzi'
 import StressCreditoCard from '@/components/patrimonio/StressCreditoCard'
 import RisparmioFireCard from '@/components/patrimonio/RisparmioFireCard'
@@ -49,7 +49,7 @@ export default function PatrimonioPage() {
   const [vista, setVista] = useState<VistaPatrimonio>('mensile')
   const [drawerAperto, setDrawerAperto] = useState(false)
   const [meseEvidenziato, setMeseEvidenziato] = useState<string | null>(null)
-  const [meseCapitale, setMeseCapitale] = useState<string | null>(null)
+  const [voceMese, setVoceMese] = useState<{ mese: string; voce: NonNullable<ColonnaEvidenziata> } | null>(null)
   const [colonnaEvidenziata, setColonnaEvidenziata] = useState<ColonnaEvidenziata>(null)
 
   useEffect(() => {
@@ -561,16 +561,31 @@ export default function PatrimonioPage() {
         rows={riepilogoRows}
         mese={meseEvidenziato}
         colonna={colonnaEvidenziata}
-        onCapitale={setMeseCapitale}
+        onVoce={(mese, voce) => setVoceMese({ mese, voce })}
       />
-      {meseCapitale && (() => {
-        const idx = MESI.findIndex(m => MESI_LABEL[m] === meseCapitale)
+      {voceMese && (() => {
+        const { mese: meseLabel, voce } = voceMese
+        const idx = MESI.findIndex(m => MESI_LABEL[m] === meseLabel)
+        const chiudi = () => setVoceMese(null)
+        if (voce !== 'Capitale investito') {
+          const fondo = voce === 'Fondo pensione'
+          return (
+            <DettaglioSaldi
+              tipo={fondo ? 'fondo' : 'liquidita'}
+              sottotitolo={`${meseLabel} ${anno}`}
+              onClose={chiudi}
+              voci={fondo
+                ? fondoPensione.filter(r => r.mese === MESI[idx]).map(r => ({ nome: r.fondo, saldo: r.saldo ?? 0, interessi: r.interessi ?? 0 }))
+                : liquidita.filter(r => r.mese === MESI[idx]).map(r => ({ nome: r.conto, saldo: r.saldo ?? 0 }))}
+            />
+          )
+        }
         const ids = new Set(assetInvestiti.map(a => a.id))
         return (
           <DettaglioInvestimenti
             titolo="Capitale investito"
-            sottotitolo={`A fine ${meseCapitale} ${anno}`}
-            onClose={() => setMeseCapitale(null)}
+            sottotitolo={`A fine ${meseLabel} ${anno}`}
+            onClose={chiudi}
             assets={assetInvestiti}
             valori={assetInvestiti.map((a, i) => ({ id: a.id, valore: capitalePerAssetPerMese[i][idx] }))}
             movimenti={movimenti.filter(m => ids.has(m.portafoglio_id ?? '') && MESI.indexOf(m.mese as Mese) <= idx)}

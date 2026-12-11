@@ -197,7 +197,7 @@ export type ColonnaEvidenziata = 'Liquidità' | 'Capitale investito' | 'Fondo pe
 const segnoVar = (n: number) => `${n >= 0 ? '+' : ''}${fmtEuro(n)}`
 
 export function DettaglioMensileDrawer({
-  open, onClose, anno, rows, mese, colonna, onCapitale,
+  open, onClose, anno, rows, mese, colonna, onVoce,
 }: {
   open: boolean
   onClose: () => void
@@ -205,7 +205,7 @@ export function DettaglioMensileDrawer({
   rows: RigaRiepilogo[]
   mese: string | null
   colonna: ColonnaEvidenziata
-  onCapitale: (mese: string) => void
+  onVoce: (mese: string, voce: NonNullable<ColonnaEvidenziata>) => void
 }) {
   const [espanso, setEspanso] = useState<string | null>(null)
 
@@ -263,11 +263,15 @@ export function DettaglioMensileDrawer({
             {rows.map(({ row, totale, varAssoluta, varPct, varTone, plusMinusTone }) => (
               <tr key={row.mese} data-mese={row.mese} className={hlRow(row.mese)}>
                 <td className="px-3 py-2 text-gray-700 font-medium sticky left-0 bg-inherit border-b border-surface-200/50">{row.mese}</td>
-                <td className={`px-3 py-2 text-right font-mono tabular-nums text-gray-600 border-b border-surface-200/50 ${hlCol('Liquidità')}`}>{fmtEuro(row['Liquidità'])}</td>
-                <td className={`px-3 py-2 text-right font-mono tabular-nums text-gray-600 border-b border-surface-200/50 ${hlCol('Capitale investito')}`}>
-                  <button type="button" onClick={() => onCapitale(row.mese)} title="Vedi conti e movimenti" className="underline decoration-dotted underline-offset-4 hover:text-brand-600">{fmtEuro(row['Capitale investito'])}</button>
+                <td className={`px-3 py-2 text-right font-mono tabular-nums text-gray-600 border-b border-surface-200/50 ${hlCol('Liquidità')}`}>
+                  <button type="button" onClick={() => onVoce(row.mese, 'Liquidità')} title="Vedi il dettaglio" className="underline decoration-dotted underline-offset-4 hover:text-brand-600">{fmtEuro(row['Liquidità'])}</button>
                 </td>
-                <td className={`px-3 py-2 text-right font-mono tabular-nums text-gray-600 border-b border-surface-200/50 ${hlCol('Fondo pensione')}`}>{fmtEuro(row['Fondo pensione'])}</td>
+                <td className={`px-3 py-2 text-right font-mono tabular-nums text-gray-600 border-b border-surface-200/50 ${hlCol('Capitale investito')}`}>
+                  <button type="button" onClick={() => onVoce(row.mese, 'Capitale investito')} title="Vedi conti e movimenti" className="underline decoration-dotted underline-offset-4 hover:text-brand-600">{fmtEuro(row['Capitale investito'])}</button>
+                </td>
+                <td className={`px-3 py-2 text-right font-mono tabular-nums text-gray-600 border-b border-surface-200/50 ${hlCol('Fondo pensione')}`}>
+                  <button type="button" onClick={() => onVoce(row.mese, 'Fondo pensione')} title="Vedi il dettaglio" className="underline decoration-dotted underline-offset-4 hover:text-brand-600">{fmtEuro(row['Fondo pensione'])}</button>
+                </td>
                 <td className="px-3 py-2 text-right font-mono tabular-nums text-gray-900 font-semibold border-b border-surface-200/50">{fmtEuro(totale)}</td>
                 <td className={`px-3 py-2 text-right font-mono tabular-nums font-medium border-b border-surface-200/50 ${varTone}`}>
                   {varAssoluta == null ? '–' : segnoVar(varAssoluta)}
@@ -305,11 +309,11 @@ export function DettaglioMensileDrawer({
               {isOpen && (
                 <div className="pb-3 pl-14 pr-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
                   <span className="text-gray-400">Liquidità</span>
-                  <span className="font-mono tabular-nums text-gray-700 text-right">{fmtEuro(row['Liquidità'])}</span>
+                  <button type="button" onClick={() => onVoce(row.mese, 'Liquidità')} className="font-mono tabular-nums text-gray-700 text-right underline decoration-dotted underline-offset-4">{fmtEuro(row['Liquidità'])}</button>
                   <span className="text-gray-400">Capitale investito</span>
-                  <button type="button" onClick={() => onCapitale(row.mese)} className="font-mono tabular-nums text-gray-700 text-right underline decoration-dotted underline-offset-4">{fmtEuro(row['Capitale investito'])}</button>
+                  <button type="button" onClick={() => onVoce(row.mese, 'Capitale investito')} className="font-mono tabular-nums text-gray-700 text-right underline decoration-dotted underline-offset-4">{fmtEuro(row['Capitale investito'])}</button>
                   <span className="text-gray-400">Fondo pensione</span>
-                  <span className="font-mono tabular-nums text-gray-700 text-right">{fmtEuro(row['Fondo pensione'])}</span>
+                  <button type="button" onClick={() => onVoce(row.mese, 'Fondo pensione')} className="font-mono tabular-nums text-gray-700 text-right underline decoration-dotted underline-offset-4">{fmtEuro(row['Fondo pensione'])}</button>
                   <span className="text-gray-400">Var. mese</span>
                   <span className={`font-mono tabular-nums text-right font-medium ${varTone}`}>{varAssoluta == null ? '–' : segnoVar(varAssoluta)}</span>
                   <span className="text-gray-400">Plus/minus</span>

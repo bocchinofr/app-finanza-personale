@@ -153,7 +153,7 @@ export function AndamentoPatrimonio({
                       name === 'Totale' ? [fmtEuro(v), name] : percentuale ? [`${v}%`, name] : [fmtEuro(v), name]
                     }
                   />
-                  <Legend verticalAlign="top" content={(props) => <ChartLegend payload={props.payload?.filter(p => p.value !== 'Totale')} />} />
+                  <Legend verticalAlign="bottom" content={(props) => <div className="pt-4"><ChartLegend payload={props.payload?.filter(p => p.value !== 'Totale')} /></div>} />
                   <Bar yAxisId="left" dataKey="Liquidità" stackId="patrimonio" fill="#4a6fa1" maxBarSize={64} />
                   <Bar yAxisId="left" dataKey="Capitale investito" stackId="patrimonio" fill="#3f6b4f" maxBarSize={64} />
                   <Bar yAxisId="left" dataKey="Fondo pensione" stackId="patrimonio" fill="#a67c3d" maxBarSize={64} />
@@ -197,7 +197,7 @@ export type ColonnaEvidenziata = 'Liquidità' | 'Capitale investito' | 'Fondo pe
 const segnoVar = (n: number) => `${n >= 0 ? '+' : ''}${fmtEuro(n)}`
 
 export function DettaglioMensileDrawer({
-  open, onClose, anno, rows, mese, colonna,
+  open, onClose, anno, rows, mese, colonna, onCapitale,
 }: {
   open: boolean
   onClose: () => void
@@ -205,6 +205,7 @@ export function DettaglioMensileDrawer({
   rows: RigaRiepilogo[]
   mese: string | null
   colonna: ColonnaEvidenziata
+  onCapitale: (mese: string) => void
 }) {
   const [espanso, setEspanso] = useState<string | null>(null)
 
@@ -263,7 +264,9 @@ export function DettaglioMensileDrawer({
               <tr key={row.mese} data-mese={row.mese} className={hlRow(row.mese)}>
                 <td className="px-3 py-2 text-gray-700 font-medium sticky left-0 bg-inherit border-b border-surface-200/50">{row.mese}</td>
                 <td className={`px-3 py-2 text-right font-mono tabular-nums text-gray-600 border-b border-surface-200/50 ${hlCol('Liquidità')}`}>{fmtEuro(row['Liquidità'])}</td>
-                <td className={`px-3 py-2 text-right font-mono tabular-nums text-gray-600 border-b border-surface-200/50 ${hlCol('Capitale investito')}`}>{fmtEuro(row['Capitale investito'])}</td>
+                <td className={`px-3 py-2 text-right font-mono tabular-nums text-gray-600 border-b border-surface-200/50 ${hlCol('Capitale investito')}`}>
+                  <button type="button" onClick={() => onCapitale(row.mese)} title="Vedi conti e movimenti" className="underline decoration-dotted underline-offset-4 hover:text-brand-600">{fmtEuro(row['Capitale investito'])}</button>
+                </td>
                 <td className={`px-3 py-2 text-right font-mono tabular-nums text-gray-600 border-b border-surface-200/50 ${hlCol('Fondo pensione')}`}>{fmtEuro(row['Fondo pensione'])}</td>
                 <td className="px-3 py-2 text-right font-mono tabular-nums text-gray-900 font-semibold border-b border-surface-200/50">{fmtEuro(totale)}</td>
                 <td className={`px-3 py-2 text-right font-mono tabular-nums font-medium border-b border-surface-200/50 ${varTone}`}>
@@ -304,7 +307,7 @@ export function DettaglioMensileDrawer({
                   <span className="text-gray-400">Liquidità</span>
                   <span className="font-mono tabular-nums text-gray-700 text-right">{fmtEuro(row['Liquidità'])}</span>
                   <span className="text-gray-400">Capitale investito</span>
-                  <span className="font-mono tabular-nums text-gray-700 text-right">{fmtEuro(row['Capitale investito'])}</span>
+                  <button type="button" onClick={() => onCapitale(row.mese)} className="font-mono tabular-nums text-gray-700 text-right underline decoration-dotted underline-offset-4">{fmtEuro(row['Capitale investito'])}</button>
                   <span className="text-gray-400">Fondo pensione</span>
                   <span className="font-mono tabular-nums text-gray-700 text-right">{fmtEuro(row['Fondo pensione'])}</span>
                   <span className="text-gray-400">Var. mese</span>

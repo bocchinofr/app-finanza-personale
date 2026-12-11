@@ -1,11 +1,13 @@
 // app/dashboard/gestione/CashFlowTab.tsx
 // Tab "Cash flow": riepilogo, confronto con anno precedente, grafici.
 'use client'
+import { useState } from 'react'
 import KpiCard from '@/components/ui/KpiCard'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts'
 import type { Gestione } from './useGestione'
 import CashFlowMobile from './CashFlowMobile'
+import { InvestimentiPeriodo } from '@/components/DettaglioInvestimenti'
 import { MESI_LABEL, fmtK, BAR_COLORS, HEAT_COLORS, interpolateColor } from './useGestione'
 import ChartLegend, { useIsMobile } from '@/components/ui/ChartLegend'
 
@@ -180,9 +182,11 @@ function CfHead({ prima, mesi }: { prima: string; mesi: string[] }) {
 
 /** Riga di totale (entrate / uscite / investimenti / risparmio) del riepilogo mensile. */
 
-function CfTotRow({ label, tone, prec, valori, totale, media, anno }: {
+function CfTotRow({ label, tone, prec, valori, totale, media, anno, onCella }: {
   label: string; tone: 'green' | 'red' | 'blue' | 'risp'; prec: PrecAgg
   valori: number[]; totale: number; media: number; anno: number
+  /** indice del mese, null = totale anno */
+  onCella?: (i: number | null) => void
 }) {
   const t = tone === 'risp' ? (totale >= 0 ? CF_TONE.green : CF_TONE.red) : CF_TONE[tone]
   return (
@@ -195,12 +199,12 @@ function CfTotRow({ label, tone, prec, valori, totale, media, anno }: {
       {valori.map((v, i) => (
         <td key={i} className={`px-1.5 py-2 text-center font-mono tabular-nums text-xs ${
           tone === 'risp' ? (v >= 0 ? 'text-green-800 font-semibold' : 'text-red-700 font-semibold') : `${t.text} font-medium`}`}>
-          {fmtK(v)}
+          {onCella ? <button type="button" onClick={() => onCella(i)} title="Vedi conti e movimenti" className="underline decoration-dotted underline-offset-4">{fmtK(v)}</button> : fmtK(v)}
         </td>
       ))}
       <td className={`px-3 py-2 text-right font-mono tabular-nums text-xs font-bold border-l border-surface-200 ${
         tone === 'risp' ? (totale >= 0 ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700') : `bg-surface-50 ${t.text}`}`}>
-        {fmtK(totale)}
+        {onCella ? <button type="button" onClick={() => onCella(null)} title="Vedi conti e movimenti" className="underline decoration-dotted underline-offset-4">{fmtK(totale)}</button> : fmtK(totale)}
       </td>
       <MediaCell value={media} />
       <VarCell attuale={media} precedente={prec?.media} anno={anno} className="border-l border-surface-200" />
@@ -393,6 +397,7 @@ function DonutDistribuzione({ titolo, sottotitolo, data, shades, totale }: {
 
 export default function CashFlowTab({ g }: { g: Gestione }) {
   const mobile = useIsMobile()
+  const [dettaglioInv, setDettaglioInv] = useState<{ mese: string | null } | null>(null)
   const { showHeatmap, setShowHeatmap, cfConfronto, setCfConfronto, cfGrafico, setCfGrafico, anno, storicoAnnoPrec, mesiPresenti, cfEntrate, cfUscite, cfInv, cfTotIn, cfTotOut, cfTotInv, cfRisparmio, entrateTotals, usciteTotals, invTotals, ytdIn, ytdOut, ytdInv, ytdRisp, nMesi, mediaEntrateMensili, mediaUsciteMensili, pctInvestitoSuEntrate, savingRate, pctRisparmioMensile, pctRisparmioMediaMensile, pctInvestitoMensile, pctInvestitoMediaMensile, entratePrecMedia, rispPrecMedia, investPrecMedia, pctRisparmioPrecTotale, pctRisparmioPrecMedia, pctInvestitoPrecTotale, pctInvestitoPrecMedia, periodoCf, cfColSpan, miniVar, lineData, lineSeries, pieData, allUsciteCats, pieDataEntrate, barData } = g
 
   return (
@@ -492,7 +497,8 @@ export default function CashFlowTab({ g }: { g: Gestione }) {
                       <CfTotRow label="Totale entrate" tone="green" prec={storicoAnnoPrec['TOTALE_ENTRATE']} valori={cfTotIn} totale={ytdIn} media={mediaEntrateMensili} anno={anno} />
                       <CfTotRow label="Totale uscite" tone="red" prec={storicoAnnoPrec['TOTALE_USCITE']} valori={cfTotOut} totale={ytdOut} media={mediaUsciteMensili} anno={anno} />
                       {invTotals.length > 0 && (
-                        <CfTotRow label="Totale investimenti" tone="blue" prec={storicoAnnoPrec['TOTALE_INVESTIMENTI']} valori={cfTotInv} totale={ytdInv} media={ytdInv / nMesi} anno={anno} />
+                        <CfTotRow label="Totale investimenti" tone="blue" prec={storicoAnnoPrec['TOTALE_INVESTIMENTI']} valori={cfTotInv} totale={ytdInv} media={ytdInv / nMesi} anno={anno}
+                          onCella={i => setDettaglioInv({ mese: i == null ? null : mesiPresenti[i] })} />
                       )}
                       <CfTotRow label="Risparmio netto" tone="risp" prec={storicoAnnoPrec['RISPARMIO_NETTO']} valori={cfRisparmio} totale={ytdRisp} media={ytdRisp / nMesi} anno={anno} />
                       <CfPctRow label="% risparmio del mese" precMedia={pctRisparmioPrecMedia} precTot={pctRisparmioPrecTotale}
@@ -595,6 +601,7 @@ export default function CashFlowTab({ g }: { g: Gestione }) {
             </div>
           </div>
         </div>
+        {dettaglioInv && <InvestimentiPeriodo movimenti={g.movimenti} anno={anno} mese={dettaglioInv.mese} onClose={() => setDettaglioInv(null)} />}
     </>
   )
 }

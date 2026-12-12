@@ -6,6 +6,7 @@ import KpiCard from '@/components/ui/KpiCard'
 import Drawer from '@/components/ui/Drawer'
 import InfoBox from '@/components/ui/InfoBox'
 import SegmentedControl from '@/components/ui/SegmentedControl'
+import LiquidTabs, { LiquidPanel } from '@/components/ui/LiquidTabs'
 import PrivacyDati from '@/components/profilo/PrivacyDati'
 import { IconUser, IconShield, IconChart, IconCheck } from '@/components/ui/Icons'
 
@@ -49,7 +50,10 @@ const EMPLOYMENT_LABELS: Record<string, string> = {
   studente: 'Studente',
 }
 
-type Sezione = 'dati' | 'obiettivi' | 'pensione' | 'rischio' | 'piano'
+type Sezione = 'dati' | 'obiettivi' | 'pensione' | 'rischio' | 'piano' | 'note'
+type Tab = 'anagrafica' | 'rischio' | 'piano' | 'privacy'
+
+const euro = (v: string) => `€${Number(v).toLocaleString('it-IT')}`
 
 interface Form {
   nome: string
@@ -147,6 +151,16 @@ function Riga({ label, value }: { label: string; value: React.ReactNode }) {
   )
 }
 
+function Box({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="rounded-lg bg-surface-50 border border-surface-100 px-3 py-2.5 min-w-0">
+      <p className="text-[11px] text-gray-500 truncate">{label}</p>
+      <p className="text-[15px] font-semibold font-mono tabular-nums text-gray-900 break-words">{value}</p>
+      {sub && <p className="text-[11px] text-gray-400">{sub}</p>}
+    </div>
+  )
+}
+
 function SezioneCard({
   titolo, icona, onModifica, labelModifica = 'Modifica', headerExtra, children, className = '',
 }: {
@@ -201,6 +215,7 @@ export default function ProfiloPage() {
   const [riskLabelDb, setRiskLabelDb] = useState<string | null>(null)
   const [drawer, setDrawer] = useState<Sezione | null>(null)
   const [saving, setSaving] = useState(false)
+  const [tab, setTab] = useState<Tab>('anagrafica')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
@@ -341,6 +356,7 @@ export default function ProfiloPage() {
   const rischio = rischioCompleto(saved.riskAnswers) ? calcolaRischio(saved.riskAnswers) : null
   const labelRischio = rischio?.label ?? riskLabelDb
   const eta = calcolaEta(saved.birthDate)
+  const [comportamento, comportamentoNota] = (rischio?.behaviorLabel ?? '').replace(')', '').split(' (')
   const lavoro = saved.employment ? (EMPLOYMENT_LABELS[saved.employment] ?? saved.employment) : null
   const tipoFondo = saved.pensionType === 'categoria' ? 'Di categoria' : saved.pensionType === 'privato' ? 'Privato' : null
   const anteprima = rischioCompleto(form.riskAnswers) ? calcolaRischio(form.riskAnswers) : null
@@ -353,31 +369,28 @@ export default function ProfiloPage() {
         </div>
       )}
 
-      {/* KPI */}
-      <div className="grid gap-2 sm:gap-3 grid-cols-2 xl:grid-cols-4">
-        <KpiCard
-          variant="compact" label="Profilo di rischio" color="#3f6b4f" delta={null}
-          value={labelRischio ?? 'Da compilare'}
-          badge={<Pillola>{rischio?.behaviorLabel ?? 'Questionario'}</Pillola>}
+      {/* Sottomenu, come Gestione e Investimenti */}
+      <div className="flex items-center gap-2">
+        <LiquidTabs
+          className="flex-1 min-w-0 sm:max-w-xl [&_button]:text-center [&_button>span]:justify-center [&_button_span]:text-[13px]"
+          value={tab} onChange={k => setTab(k as Tab)}
+          items={[
+            { key: 'anagrafica', label: 'Anagrafica' },
+            { key: 'rischio', label: 'Rischio' },
+            { key: 'piano', label: 'Piano' },
+            { key: 'privacy', label: 'Privacy' },
+          ]}
         />
-        <KpiCard
-          variant="compact" label="Mix preferito" color="#2563eb" delta={null}
-          value={rischio?.equityPct != null ? `${rischio.equityPct}% azionario` : '—'}
-          badge={<Pillola>{rischio?.allocationLabel ?? 'Non definito'}</Pillola>}
-        />
-        <KpiCard
-          variant="compact" label="Età" color="#d97706" delta={null}
-          value={eta != null ? `${eta} anni` : 'Non impostata'}
-          badge={<Pillola>{lavoro ?? 'Situazione lavorativa'}</Pillola>}
-        />
-        <KpiCard
-          variant="compact" label="Previdenza" color="#7c3aed" delta={null}
-          value={saved.hasPension ? 'Fondo attivo' : 'Nessun fondo'}
-          badge={<Pillola>{saved.hasPension ? (saved.pensionTfr ? 'Con TFR' : 'Senza TFR') : 'Non configurato'}</Pillola>}
-        />
+        <InfoBox title="Come funziona">
+          <p><strong>Anagrafica</strong>: dati personali, obiettivi e fondo pensione.</p>
+          <p><strong>Rischio</strong>: esito del questionario.</p>
+          <p><strong>Piano</strong>: regole e numeri usati dall&apos;Analisi Finanziaria.</p>
+          <p><strong>Privacy</strong>: informativa, download dei dati, eliminazione account.</p>
+        </InfoBox>
       </div>
 
-      {/* Dati, obiettivi, previdenza */}
+      <LiquidPanel k={tab}>
+      {tab === 'anagrafica' && (
       <div className="grid gap-4 lg:grid-cols-3">
         <SezioneCard
           titolo="Dati personali" icona={<IconUser size={16} />} onModifica={() => apri('dati')}
@@ -391,6 +404,7 @@ export default function ProfiloPage() {
           <Riga label="Email" value={email} />
           <Riga label="Nome" value={saved.nome || '–'} />
           <Riga label="Data di nascita" value={saved.birthDate ? new Date(saved.birthDate).toLocaleDateString('it-IT') : '–'} />
+          <Riga label="Età" value={eta != null ? `${eta} anni` : '–'} />
           <Riga label="Situazione lavorativa" value={lavoro ?? '–'} />
         </SezioneCard>
 
@@ -432,73 +446,90 @@ export default function ProfiloPage() {
         </SezioneCard>
       </div>
 
-      {/* Profilo di rischio */}
-      <SezioneCard
-        titolo="Profilo di rischio" icona={<IconChart size={16} />} onModifica={() => apri('rischio')}
-        labelModifica={rischio ? 'Rifai il questionario' : 'Compila il questionario'}
-        headerExtra={
-          <InfoBox title="Come si legge">
-            <p>Il profilo nasce dalle risposte al questionario: tolleranza al rischio, comportamento nei crolli, diversificazione e mix azionario/obbligazionario preferito.</p>
-            <p>Si ricalcola solo quando rispondi a tutte le domande.</p>
-          </InfoBox>
-        }
-      >
-        {rischio ? (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4 pt-1">
-            <div className="rounded-lg bg-brand-50 border border-brand-200 px-3 py-2.5">
-              <p className="text-[11px] text-brand-700">Profilo complessivo</p>
-              <p className="text-lg font-bold text-brand-900">{rischio.label}</p>
-            </div>
-            <div className="rounded-lg border border-surface-200 px-3 py-2.5">
-              <p className="text-[11px] text-gray-400 mb-0.5">Comportamento nei crolli</p>
-              <p className="text-sm font-semibold text-gray-900">{rischio.behaviorLabel}</p>
-            </div>
-            <div className="rounded-lg border border-surface-200 px-3 py-2.5">
-              <p className="text-[11px] text-gray-400 mb-0.5">Diversificazione preferita</p>
-              <p className="text-sm font-semibold text-gray-900">{rischio.diversificationLabel}</p>
-            </div>
-            <div className="rounded-lg border border-surface-200 px-3 py-2.5">
-              <div className="flex items-center justify-between mb-1.5">
-                <p className="text-[11px] text-gray-400">Mix ({rischio.allocationLabel})</p>
-                <p className="text-[11px] text-gray-400">{rischio.equityPct}% az. / {100 - (rischio.equityPct ?? 0)}% obbl.</p>
-              </div>
-              <div className="h-2.5 w-full rounded-full bg-surface-100 overflow-hidden flex">
-                <div className="h-full bg-brand-600" style={{ width: `${rischio.equityPct ?? 0}%` }} />
-                <div className="h-full bg-blue-200" style={{ width: `${100 - (rischio.equityPct ?? 0)}%` }} />
-              </div>
-            </div>
-          </div>
-        ) : labelRischio ? (
-          <p className="text-sm text-gray-600 pt-1">Profilo salvato: <strong>{labelRischio}</strong>. Rifai il questionario per vedere il dettaglio.</p>
-        ) : (
-          <p className="text-sm text-gray-400 pt-1">Questionario non ancora compilato.</p>
-        )}
-      </SezioneCard>
+      )}
 
-      {/* Piano e regole */}
-      <SezioneCard
-        titolo="Piano e regole" icona={<IconShield size={16} />} onModifica={() => apri('piano')}
-        labelModifica={saved.fondoEmergenze || saved.fireTarget ? 'Modifica' : 'Compila'}
-        headerExtra={
-          <InfoBox title="A cosa serve">
-            <p>Questi dati arricchiscono il prompt per l&apos;AI nell&apos;Analisi Finanziaria: obiettivo FIRE, fondo emergenze, limite sui satelliti, zainetto fiscale e le tue regole di ribilanciamento.</p>
-            <p>Sono tutti facoltativi: se vuoti, il prompt scrive «N/D».</p>
-          </InfoBox>
-        }
-      >
-        <div className="pt-1">
-          <Riga label="Obiettivo FIRE" value={saved.fireTarget ? `€${Number(saved.fireTarget).toLocaleString('it-IT')}${saved.fireAnno ? ` · ${saved.fireAnno}` : ''}` : '–'} />
-          <Riga label="Fondo emergenze (target)" value={saved.fondoEmergenze ? `€${Number(saved.fondoEmergenze).toLocaleString('it-IT')}` : '–'} />
-          <Riga label="Nucleo" value={saved.nucleo || saved.figli || saved.redditi ? `${saved.nucleo || '–'} componenti · ${saved.figli || '0'} figli · ${saved.redditi || '–'} redditi` : '–'} />
-          <Riga label="Max satelliti (% azionario)" value={saved.maxSatellite ? `${saved.maxSatellite}%` : '–'} />
-          <Riga label="Zainetto fiscale" value={saved.zainettoMinus ? `€${Number(saved.zainettoMinus).toLocaleString('it-IT')}${saved.zainettoScadenza ? ` · scade ${saved.zainettoScadenza}` : ''}` : '–'} />
-          <Riga label="Mutuo" value={saved.mutuoRata ? `€${saved.mutuoRata}/mese · ${saved.mutuoAnni || '–'} anni` : '–'} />
-          <Riga label="Regole e piano" value={saved.pianoNote ? <span className="line-clamp-2">{saved.pianoNote}</span> : '–'} />
+      {tab === 'rischio' && (
+        <div className="flex flex-col gap-4">
+          {rischio && (
+            <div className="grid gap-2 sm:gap-3 grid-cols-2 xl:grid-cols-4">
+              <KpiCard variant="compact" label="Profilo" color="#3f6b4f" delta={null}
+                value={rischio.label} badge={<Pillola>{`${rischio.score}/100`}</Pillola>} />
+              <KpiCard variant="compact" label="Nei crolli" color="#d97706" delta={null}
+                value={comportamento || '–'} badge={<Pillola>{comportamentoNota ?? 'comportamento'}</Pillola>} />
+              <KpiCard variant="compact" label="Diversificazione" color="#7c3aed" delta={null}
+                value={rischio.diversificationLabel ?? '–'} badge={<Pillola>preferita</Pillola>} />
+              <KpiCard variant="compact" label="Mix preferito" color="#2563eb" delta={null}
+                value={rischio.equityPct != null ? `${rischio.equityPct}% az.` : '–'}
+                badge={<Pillola>{rischio.allocationLabel ?? 'Non definito'}</Pillola>} />
+            </div>
+          )}
+          <SezioneCard
+            titolo="Profilo di rischio" icona={<IconChart size={16} />} onModifica={() => apri('rischio')}
+            labelModifica={rischio ? 'Rifai il questionario' : 'Compila il questionario'}
+            headerExtra={
+              <InfoBox title="Come si legge">
+                <p>Il profilo nasce dalle risposte al questionario: tolleranza al rischio, comportamento nei crolli, diversificazione e mix azionario/obbligazionario preferito.</p>
+                <p>Si ricalcola solo quando rispondi a tutte le domande.</p>
+              </InfoBox>
+            }
+          >
+            {rischio?.equityPct != null ? (
+              <div className="pt-2">
+                <div className="h-3 w-full rounded-full bg-surface-100 overflow-hidden flex">
+                  <div className="h-full bg-brand-600" style={{ width: `${rischio.equityPct}%` }} />
+                  <div className="h-full bg-blue-200" style={{ width: `${100 - rischio.equityPct}%` }} />
+                </div>
+                <div className="flex justify-between text-[12px] text-gray-500 mt-1.5">
+                  <span>Azionario {rischio.equityPct}%</span>
+                  <span>Obbligazionario {100 - rischio.equityPct}%</span>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500 pt-1">
+                {labelRischio ? `Profilo salvato: ${labelRischio}. Rifai il questionario per vedere il dettaglio.` : 'Questionario non ancora compilato.'}
+              </p>
+            )}
+          </SezioneCard>
         </div>
-      </SezioneCard>
+      )}
 
-      {/* Privacy e dati */}
-      <PrivacyDati email={email} />
+      {tab === 'piano' && (
+        <SezioneCard
+          titolo="Piano e regole" icona={<IconShield size={16} />} onModifica={() => apri('piano')}
+          labelModifica={saved.fondoEmergenze || saved.fireTarget ? 'Modifica' : 'Compila'}
+          headerExtra={
+            <InfoBox title="A cosa serve">
+              <p>Questi dati arricchiscono il prompt per l&apos;AI nell&apos;Analisi Finanziaria: obiettivo FIRE, fondo emergenze, limite sui satelliti, zainetto fiscale e le tue regole di ribilanciamento.</p>
+              <p>Sono tutti facoltativi: se vuoti, il prompt scrive «N/D».</p>
+            </InfoBox>
+          }
+        >
+          <div className="grid gap-2 sm:gap-3 grid-cols-2 lg:grid-cols-3 pt-2">
+            <Box label="Obiettivo FIRE" value={saved.fireTarget ? euro(saved.fireTarget) : '–'} sub={saved.fireAnno ? `entro il ${saved.fireAnno}` : undefined} />
+            <Box label="Fondo emergenze (target)" value={saved.fondoEmergenze ? euro(saved.fondoEmergenze) : '–'} />
+            <Box label="Max satelliti" value={saved.maxSatellite ? `${saved.maxSatellite}%` : '–'} sub="dell’azionario" />
+            <Box label="Nucleo" value={saved.nucleo ? `${saved.nucleo} componenti` : '–'} sub={`${saved.figli || '0'} figli, ${saved.redditi || '–'} redditi`} />
+            <Box label="Zainetto fiscale" value={saved.zainettoMinus ? euro(saved.zainettoMinus) : '–'} sub={saved.zainettoScadenza ? `scade il ${new Date(saved.zainettoScadenza).toLocaleDateString('it-IT')}` : undefined} />
+            <Box label="Mutuo" value={saved.mutuoRata ? `${euro(saved.mutuoRata)}/mese` : '–'} sub={saved.mutuoAnni ? `${saved.mutuoAnni} anni residui` : undefined} />
+          </div>
+          {saved.pianoNote && (
+            <button type="button" onClick={() => { setError(''); setDrawer('note') }}
+              className="mt-3 w-full text-left rounded-lg border border-surface-200 px-3 py-2.5 hover:border-brand-300">
+              <span className="block text-[11px] text-gray-500">Regole e piano (clicca per leggere tutto)</span>
+              <span className="text-[13px] text-gray-900 line-clamp-2">{saved.pianoNote}</span>
+            </button>
+          )}
+        </SezioneCard>
+      )}
+
+      {tab === 'privacy' && (
+        <div className="max-w-3xl"><PrivacyDati email={email} /></div>
+      )}
+      </LiquidPanel>
+
+      <Drawer open={drawer === 'note'} onClose={chiudi} variant="center" title="Regole e piano">
+        <p className="text-sm text-gray-700 whitespace-pre-wrap">{saved.pianoNote}</p>
+      </Drawer>
 
       {/* Popup di modifica */}
       <Drawer open={drawer === 'dati'} onClose={chiudi} variant="center" closeOnBlankClick={false}

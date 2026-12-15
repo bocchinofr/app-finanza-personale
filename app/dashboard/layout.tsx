@@ -11,7 +11,7 @@ import AnalisiFinanziariaModal from '@/components/analisi/AnalisiFinanziariaModa
 import { AnnoProvider, useAnno } from '@/lib/AnnoContext'
 import {
   IconPatrimonio, IconGestione, IconFire, IconTrendDown, IconUpload, IconUser, IconShield,
-  IconSync, IconLogout, IconSliders, IconChart, IconMenu, IconClose, IconPanelLeft,
+  IconSync, IconLogout, IconSliders, IconChart, IconMenu, IconClose, IconPanelLeft, IconTable,
 } from '@/components/ui/Icons'
 
 export const APP_NAME = 'Nucleo Finanza Personale'
@@ -22,6 +22,7 @@ const navMain: NavItem[] = [
   { href: '/dashboard', label: 'Patrimonio', Icon: IconPatrimonio },
   { href: '/dashboard/gestione', label: 'Gestione', Icon: IconGestione },
   { href: '/dashboard/investimenti', label: 'Investimenti', Icon: IconChart },
+  { href: '/dashboard/valutazione', label: 'Analisi azioni', Icon: IconTable },
   { href: '/dashboard/fire', label: 'FIRE', Icon: IconFire },
   { href: '/dashboard/speculativo', label: 'Short complementari', Icon: IconTrendDown },
 ]

@@ -1,0 +1,254 @@
+// app/api/valutazione/route.ts
+// GET ?tipo=prezzo&ticker=XXX  -> prezzo in valuta di quotazione (Yahoo, nessuna conversione in EUR)
+// GET ?tipo=sec&ticker=XXX     -> bilanci annuali (10-K) e TTM (10-Q) da SEC EDGAR (dati XBRL ufficiali, gratuiti)
+// I dati importati vengono salvati dal client nel DB: l'analisi non dipende da un collegamento live.
+import { NextRequest, NextResponse } from 'next/server'
+import { TICKER_VALIDO, nonAutorizzato, utenteCorrente } from '@/lib/apiAuth'
+import type { Campo, Periodo } from '@/lib/valutazione'
+
+export const dynamic = 'force-dynamic'
+export const maxDuration = 30
+
+const UA = process.env.SEC_USER_AGENT || 'NucleoFinanzaPersonale appfinanzapersonale.alert@gmail.com'
+
+// ───────────── prezzo ─────────────
+
+async function prezzo(ticker: string) {
+  const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=5d`, {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+  })
+  if (!res.ok) return null
+  const meta = (await res.json())?.chart?.result?.[0]?.meta
+  const p: number | undefined = meta?.regularMarketPrice
+  if (!p) return null
+  const raw: string = meta?.currency ?? ''
+  const pence = raw === 'GBp' || raw === 'GBX'
+  return {
+    prezzo: pence ? p / 100 : p,
+    valuta: pence ? 'GBP' : raw.toUpperCase(),
+    nome: (meta?.longName ?? meta?.shortName ?? null) as string | null,
+    borsa: (meta?.fullExchangeName ?? meta?.exchangeName ?? null) as string | null,
+    aggiornato: meta?.regularMarketTime ? new Date(meta.regularMarketTime * 1000).toISOString() : new Date().toISOString(),
+    fonte: 'Yahoo Finance',
+  }
+}
+
+// ───────────── SEC EDGAR ─────────────
+
+interface Fatto { start?: string; end: string; val: number; accn: string; fy?: number; fp?: string; form: string; filed: string }
+type Fatti = Record<string, Record<string, { units: Record<string, Fatto[]> }>>
+
+type Spec = { tag: string; unit: string; ns?: string }[]
+const USD: (t: string) => { tag: string; unit: string } = t => ({ tag: t, unit: 'USD' })
+
+// Più nomi contabili per la stessa voce: ogni società usa il suo, si prova in ordine
+const FLUSSI: Partial<Record<Campo, Spec>> = {
+  ricavi: ['Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', 'RevenueFromContractWithCustomerIncludingAssessedTax', 'SalesRevenueNet', 'SalesRevenueGoodsNet'].map(USD),
+  ebit: ['OperatingIncomeLoss'].map(USD),
+  ammortamenti: ['DepreciationDepletionAndAmortization', 'DepreciationAndAmortization', 'DepreciationAmortizationAndAccretionNet', 'Depreciation'].map(USD),
+  interessi: ['InterestExpense', 'InterestExpenseNonoperating', 'InterestExpenseDebt', 'InterestAndDebtExpense'].map(USD),
+  utile_netto: ['NetIncomeLoss', 'ProfitLoss'].map(USD),
+  cfo: ['NetCashProvidedByUsedInOperatingActivities'].map(USD),
+  capex: ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets', 'PaymentsForCapitalImprovements'].map(USD),
+  eps: [{ tag: 'EarningsPerShareDiluted', unit: 'USD/shares' }, { tag: 'EarningsPerShareBasicAndDiluted', unit: 'USD/shares' }],
+  dps: [{ tag: 'CommonStockDividendsPerShareDeclared', unit: 'USD/shares' }, { tag: 'CommonStockDividendsPerShareCashPaid', unit: 'USD/shares' }],
+}
+const ISTANTI: Partial<Record<Campo, Spec>> = {
+  cassa: ['CashAndCashEquivalentsAtCarryingValue', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents'].map(USD),
+  patrimonio: ['StockholdersEquity', 'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'].map(USD),
+  attivo: ['Assets'].map(USD),
+}
+const M = 1e6
+const GG = 86400000
+
+const giorni = (a: string, b: string) => (new Date(b).getTime() - new Date(a).getTime()) / GG
+
+interface Pt { val: number; end: string; start?: string; form: string; accn: string; filed: string; tag: string }
+
+// Serie di una voce: per ogni tag in ordine di priorità raccoglie i fatti, filtrando durata e modulo
+function fatti(us: Record<string, { units: Record<string, Fatto[]> }>, spec: Spec): Pt[] {
+  const out: Pt[] = []
+  for (const s of spec) {
+    const arr = us[s.tag]?.units?.[s.unit]
+    if (!arr) continue
+    for (const f of arr) out.push({ val: f.val, end: f.end, start: f.start, form: f.form, accn: f.accn, filed: f.filed, tag: s.tag })
+  }
+  return out
+}
+
+// per ogni data di chiusura tiene il fatto dell'ultimo deposito, con la priorità dei tag come spareggio
+function perFine(pts: Pt[], spec: Spec, ok: (p: Pt) => boolean): Map<string, Pt> {
+  const prio = (t: string) => spec.findIndex(s => s.tag === t)
+  const m = new Map<string, Pt>()
+  for (const p of pts.filter(ok)) {
+    const k = p.end
+    const cur = m.get(k)
+    if (!cur || prio(p.tag) < prio(cur.tag) || (prio(p.tag) === prio(cur.tag) && p.filed > cur.filed)) m.set(k, p)
+  }
+  return m
+}
+
+const annuale = (p: Pt) => p.form.startsWith('10-K') && !!p.start && giorni(p.start, p.end) > 330 && giorni(p.start, p.end) < 400
+const istante10K = (p: Pt) => p.form.startsWith('10-K') && !p.start
+
+interface RisultatoSec {
+  nome: string; cik: string
+  periodi: Periodo[]
+  avvisi: string[]
+}
+
+function debitoDi(us: Parameters<typeof fatti>[0], fine: string, modulo: (p: Pt) => boolean): { val: number; origine: string } | null {
+  const get = (tag: string) => {
+    const pts = fatti(us, [USD(tag)]).filter(p => !p.start && p.end === fine && modulo(p))
+    pts.sort((a, b) => b.filed.localeCompare(a.filed))
+    return pts[0] ?? null
+  }
+  const brevi = get('ShortTermBorrowings') ?? get('CommercialPaper')
+  const lt = get('LongTermDebt')              // di norma include già la quota corrente
+  if (lt) return { val: lt.val + (brevi?.val ?? 0), origine: brevi ? `LongTermDebt + ${brevi.tag}` : 'LongTermDebt' }
+  const nc = get('LongTermDebtNoncurrent'), cor = get('LongTermDebtCurrent')
+  if (nc || cor) return { val: (nc?.val ?? 0) + (cor?.val ?? 0) + (brevi?.val ?? 0), origine: `LongTermDebtNoncurrent + LongTermDebtCurrent${brevi ? ' + ' + brevi.tag : ''}` }
+  const dc = get('DebtCurrent')               // include già i prestiti a breve
+  if (dc) return { val: dc.val, origine: 'DebtCurrent' }
+  return brevi ? { val: brevi.val, origine: brevi.tag } : null
+}
+
+async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: string }> {
+  const headers = { 'User-Agent': UA, Accept: 'application/json' }
+  const t = tickerIn.toUpperCase().replace('.', '-')
+
+  const mappa = await fetch('https://www.sec.gov/files/company_tickers.json', { headers })
+  if (!mappa.ok) return { errore: 'SEC non raggiungibile in questo momento: usa la scheda manuale o riprova più tardi.' }
+  const lista = Object.values((await mappa.json()) as Record<string, { cik_str: number; ticker: string; title: string }>)
+  const trovato = lista.find(x => x.ticker.toUpperCase() === t)
+  if (!trovato) return { errore: `Ticker ${tickerIn} non presente negli archivi SEC (società non USA?): usa la scheda manuale.` }
+  const cik = String(trovato.cik_str).padStart(10, '0')
+
+  const r = await fetch(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, { headers })
+  if (!r.ok) return { errore: 'Dati XBRL non disponibili per questa società: usa la scheda manuale.' }
+  const json = (await r.json()) as { entityName?: string; facts?: Fatti }
+  const us = json.facts?.['us-gaap']
+  if (!us) return { errore: 'La società non pubblica in US-GAAP (es. bilancio IFRS/20-F): usa la scheda manuale.' }
+  const dei = json.facts?.['dei']
+  const oggi = new Date().toISOString().slice(0, 10)
+  const avvisi: string[] = []
+
+  // ── bilanci annuali (ultimi 5)
+  const serieFlussi = Object.fromEntries((Object.entries(FLUSSI) as [Campo, Spec][]).map(([c, sp]) => [c, perFine(fatti(us, sp), sp, annuale)])) as Record<string, Map<string, Pt>>
+  const serieIstanti = Object.fromEntries((Object.entries(ISTANTI) as [Campo, Spec][]).map(([c, sp]) => [c, perFine(fatti(us, sp), sp, istante10K)])) as Record<string, Map<string, Pt>>
+  const azioniFY = perFine(fatti(us, [{ tag: 'WeightedAverageNumberOfDilutedSharesOutstanding', unit: 'shares' }]), [{ tag: 'WeightedAverageNumberOfDilutedSharesOutstanding', unit: 'shares' }], annuale)
+
+  const fineAnni = [...(serieFlussi.ricavi?.keys() ?? []), ...(serieFlussi.utile_netto?.keys() ?? []), ...(serieFlussi.cfo?.keys() ?? [])]
+  const fini = [...new Set(fineAnni)].sort().slice(-5)
+  if (fini.length === 0) return { errore: 'Nessun bilancio annuale (10-K) trovato per questa società: usa la scheda manuale.' }
+
+  const periodi: Periodo[] = fini.map(fine => {
+    const valori: Periodo['valori'] = {}
+    const origine: NonNullable<Periodo['origine']> = {}
+    const metti = (c: Campo, v: number | null, o: string) => { valori[c] = v; if (v != null) origine[c] = o }
+    for (const c of Object.keys(FLUSSI) as Campo[]) {
+      const p = serieFlussi[c]?.get(fine)
+      const perAz = c === 'eps' || c === 'dps'
+      metti(c, p ? (perAz ? p.val : p.val / M) : null, p ? `${p.tag} · ${p.form} dep. ${p.filed}` : '')
+    }
+    if (valori.capex != null) valori.capex = Math.abs(valori.capex)
+    if (valori.interessi != null) valori.interessi = Math.abs(valori.interessi)
+    for (const c of Object.keys(ISTANTI) as Campo[]) {
+      const p = serieIstanti[c]?.get(fine)
+      metti(c, p ? p.val / M : null, p ? `${p.tag} · ${p.form} dep. ${p.filed}` : '')
+    }
+    const d = debitoDi(us, fine, istante10K)
+    metti('debito', d ? d.val / M : null, d ? `${d.origine} · 10-K` : '')
+    const az = azioniFY.get(fine)
+    metti('azioni', az ? az.val / M : null, az ? `${az.tag} · ${az.form} dep. ${az.filed}` : '')
+    const anno = Number(fine.slice(0, 4))
+    return {
+      id: `FY${fine.slice(0, 4)}`, etichetta: `FY${anno}`, tipo: 'FY', fine, valuta: 'USD',
+      fonte: 'SEC EDGAR — 10-K (XBRL)', aggiornato: oggi, valori, manuali: {}, origine,
+    }
+  })
+
+  // ── TTM: ultimo anno + cumulato corrente − cumulato dell'anno prima (dai 10-Q); bilancio dall'ultimo trimestre
+  const ultimaFY = fini[fini.length - 1]
+  const cumulati = (c: Campo) => {
+    const sp = FLUSSI[c]!
+    return fatti(us, sp).filter(p => p.form === '10-Q' && p.start && giorni(p.start, p.end) > 80 && giorni(p.start, p.end) < 290 && p.end > ultimaFY)
+  }
+  const rif = cumulati('ricavi').concat(cumulati('utile_netto')).sort((a, b) => b.end.localeCompare(a.end))[0]
+  if (rif) {
+    const fineQ = rif.end
+    const durata = giorni(rif.start!, rif.end)
+    const trova = (c: Campo): { cur: Pt; prev: Pt } | null => {
+      const sp = FLUSSI[c]!
+      const ps = cumulati(c).filter(p => p.end === fineQ && Math.abs(giorni(p.start!, p.end) - durata) < 12)
+      const cur = ps.sort((a, b) => (sp.findIndex(s => s.tag === a.tag) - sp.findIndex(s => s.tag === b.tag)) || b.filed.localeCompare(a.filed))[0]
+      if (!cur) return null
+      const prev = fatti(us, sp).filter(p => p.tag === cur.tag && p.start && Math.abs(giorni(p.start, p.end) - durata) < 12 && Math.abs(giorni(p.end, fineQ) - 365) < 12)
+        .sort((a, b) => b.filed.localeCompare(a.filed))[0]
+      return prev ? { cur, prev } : null
+    }
+    const ult = periodi[periodi.length - 1]
+    const valori: Periodo['valori'] = {}
+    const origine: NonNullable<Periodo['origine']> = {}
+    for (const c of Object.keys(FLUSSI) as Campo[]) {
+      const base = ult.valori[c]
+      const k = trova(c)
+      if (base == null || !k) { valori[c] = null; continue }
+      const perAz = c === 'eps' || c === 'dps'
+      const delta = k.cur.val - k.prev.val
+      const tot = (perAz ? base + delta : base + delta / M)
+      valori[c] = c === 'capex' || c === 'interessi' ? Math.abs(tot) : tot
+      origine[c] = `${k.cur.tag} · ${ult.etichetta} + cumulato 10-Q ${fineQ} − anno prima`
+    }
+    // bilancio: ultimo trimestre disponibile
+    const istQ = (tag: string) => fatti(us, [USD(tag)]).filter(p => p.form === '10-Q' && !p.start && p.end === fineQ).sort((a, b) => b.filed.localeCompare(a.filed))[0]
+    for (const c of Object.keys(ISTANTI) as Campo[]) {
+      const sp = ISTANTI[c]!
+      let hit: Pt | undefined
+      for (const s of sp) { hit = istQ(s.tag); if (hit) break }
+      valori[c] = hit ? hit.val / M : null
+      if (hit) origine[c] = `${hit.tag} · 10-Q ${fineQ}`
+    }
+    const dq = debitoDi(us, fineQ, p => p.form === '10-Q')
+    valori.debito = dq ? dq.val / M : null
+    if (dq) origine.debito = `${dq.origine} · 10-Q ${fineQ}`
+    periodi.push({ id: 'TTM', etichetta: `TTM a ${fineQ}`, tipo: 'TTM', fine: fineQ, valuta: 'USD', fonte: 'SEC EDGAR — 10-K + 10-Q (XBRL)', aggiornato: oggi, valori, manuali: {}, origine })
+  }
+
+  // ── azioni in circolazione (copertina dell'ultimo deposito): serve per la market cap
+  const sh = dei?.['EntityCommonStockSharesOutstanding']?.units?.shares
+  if (sh && sh.length) {
+    const ultimo = [...sh].sort((a, b) => b.filed.localeCompare(a.filed) || b.end.localeCompare(a.end))
+    // più classi azionarie: somma i valori dichiarati nello stesso deposito
+    const stessoDep = ultimo.filter(x => x.accn === ultimo[0].accn && x.end === ultimo[0].end)
+    const tot = stessoDep.reduce((a, x) => a + x.val, 0)
+    const target = periodi[periodi.length - 1]
+    target.valori.azioni = tot / M
+    target.origine = { ...(target.origine ?? {}), azioni: `Azioni in circolazione (copertina ${ultimo[0].form}, ${ultimo[0].end})` }
+    if (stessoDep.length > 1) avvisi.push('La società ha più classi di azioni: ho sommato quelle dichiarate nel deposito. Verifica il totale.')
+  }
+
+  avvisi.push('Debito finanziario: somma delle voci XBRL disponibili, leasing operativi esclusi. Verifica sul 10-K se serve precisione.')
+  avvisi.push('Dividendi, EPS e altre voci non presenti nel bilancio restano N/D: puoi completarli a mano nella scheda.')
+  return { nome: json.entityName ?? trovato.title, cik, periodi, avvisi }
+}
+
+export async function GET(req: NextRequest) {
+  if (!(await utenteCorrente())) return nonAutorizzato()
+  const tipo = req.nextUrl.searchParams.get('tipo')
+  const ticker = (req.nextUrl.searchParams.get('ticker') ?? '').trim()
+  if (!TICKER_VALIDO.test(ticker)) return NextResponse.json({ error: 'Ticker non valido' }, { status: 400 })
+  try {
+    if (tipo === 'prezzo') {
+      const p = await prezzo(ticker)
+      return p ? NextResponse.json(p) : NextResponse.json({ error: 'Prezzo non disponibile' }, { status: 404 })
+    }
+    if (tipo === 'sec') {
+      const r = await importaSec(ticker)
+      return 'errore' in r ? NextResponse.json({ error: r.errore }, { status: 404 }) : NextResponse.json(r)
+    }
+    return NextResponse.json({ error: 'Tipo non valido' }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: 'Servizio dati non raggiungibile: riprova o usa la scheda manuale.' }, { status: 502 })
+  }
+}

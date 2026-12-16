@@ -2,16 +2,15 @@
 // Pannelli di sola lettura di "Analisi azioni": fonti, fascia KPI, Valutazione, Qualità, Valore intrinseco, Storico.
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
-import KpiCard from '@/components/ui/KpiCard'
 import InfoBox from '@/components/ui/InfoBox'
 import Drawer from '@/components/ui/Drawer'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import {
-  CAMPI, Campo, Esito, Indicatore, Intrinseco, Ipotesi, Misura, Periodo, PuntoStorico, Qualita, SCENARI, Segnale, Settore,
+  CAMPI, Campo, Esito, GLOSSARIO, GiudizioSalute, Indicatore, Intrinseco, Ipotesi, Misura, Periodo, PuntoStorico, Qualita, SCENARI, Segnale, Settore,
   fmtMisura, fmtN, fmtSegnato,
 } from '@/lib/valutazione'
 
@@ -59,7 +58,39 @@ export function FonteStrip({ mercato, periodo, ip, onScheda }: { mercato: Mercat
   )
 }
 
-// ───────────── fascia KPI ─────────────
+// ───────────── spiegazioni cliccabili ─────────────
+
+const SpiegaCtx = createContext<(k: string, valore?: string) => void>(() => {})
+
+export function SpiegaProvider({ children }: { children: ReactNode }) {
+  const [sel, setSel] = useState<{ k: string; valore?: string } | null>(null)
+  const v = sel ? GLOSSARIO[sel.k] : null
+  const blocco = (t: string, x: string) => (
+    <div><p className="text-[11px] uppercase tracking-wide text-gray-400 mb-0.5">{t}</p><p>{x}</p></div>
+  )
+  return (
+    <SpiegaCtx.Provider value={(k, valore) => { if (GLOSSARIO[k]) setSel({ k, valore }) }}>
+      {children}
+      <Drawer open={!!v} onClose={() => setSel(null)} variant="center" title={v?.nome ?? ''} subtitle={sel?.valore ? `Valore attuale: ${sel.valore}` : undefined}>
+        {v && <div className="space-y-3 text-sm text-gray-700">{blocco('Cos\'è', v.cosa)}{blocco('Come si calcola / da dove arriva', v.come)}{blocco('Come leggerlo', v.lettura)}</div>}
+      </Drawer>
+    </SpiegaCtx.Provider>
+  )
+}
+
+// Nome di un indicatore: al clic mostra cos'è, da dove deriva e come leggerlo
+export function Voce({ k, valore, children, className = '' }: { k: string; valore?: string; children: ReactNode; className?: string }) {
+  const apri = useContext(SpiegaCtx)
+  if (!GLOSSARIO[k]) return <span className={className}>{children}</span>
+  return (
+    <button type="button" onClick={() => apri(k, valore)} title="Clicca per la spiegazione"
+      className={`text-left underline decoration-dotted decoration-gray-300 underline-offset-4 hover:decoration-brand-600 ${className}`}>
+      {children}
+    </button>
+  )
+}
+
+// ───────────── Sintesi: la pagina semplice ─────────────
 
 const TINTA_SEGNALE: Record<Segnale, string> = {
   sotto: 'bg-green-50 text-green-800 border-green-200',
@@ -67,45 +98,122 @@ const TINTA_SEGNALE: Record<Segnale, string> = {
   sopra: 'bg-red-50 text-red-800 border-red-200',
   nd: 'bg-surface-50 text-gray-500 border-surface-200',
 }
+const TINTA_SALUTE: Record<GiudizioSalute['livello'], string> = {
+  solida: 'bg-green-50 text-green-800 border-green-200', discreta: 'bg-amber-50 text-amber-800 border-amber-200',
+  debole: 'bg-red-50 text-red-800 border-red-200', nd: 'bg-surface-50 text-gray-500 border-surface-200',
+}
 
-export function FasciaKpi({ misure, intr, esito, mercato }: { misure: Misura[]; intr: Intrinseco; esito: Esito; mercato: Mercato | null }) {
-  const [perche, setPerche] = useState(false)
+function leggiScala(e: Esito): string {
+  const { prud, cent, ott } = e.mos
+  if (cent == null) return ''
+  if (prud != null && prud > 0) return 'Il prezzo è sotto anche il valore dello scenario prudenziale: anche con ipotesi pessimistiche il titolo vale più di quanto costa.'
+  if (cent > 0) return 'Il prezzo è sotto il valore centrale ma sopra quello prudenziale: c\'è margine, ma dipende dalle ipotesi.'
+  if (ott != null && ott > 0) return 'Il prezzo è sopra il valore centrale e sotto quello ottimistico: serve che le cose vadano bene perché il prezzo sia giustificato.'
+  return 'Il prezzo è sopra anche il valore ottimistico: secondo queste ipotesi il titolo è caro.'
+}
+
+export function TabSintesi({ salute, esito, intr, misure, qual, mercato, passi, ipMod, onVai, onIpotesi, onScheda }: {
+  salute: GiudizioSalute; esito: Esito; intr: Intrinseco; misure: Misura[]; qual: Qualita; mercato: Mercato | null
+  passi: { titolo: string; testo: string }[]; ipMod: boolean; onVai: (t: string) => void; onIpotesi: () => void; onScheda: () => void
+}) {
   const v = mercato?.valuta ?? ''
-  const prezzo = misure.find(m => m.key === 'prezzo')
-  const cap = misure.find(m => m.key === 'mktcap')
-  const mosTone = esito.mos.cent == null ? 'neutral' : esito.mos.cent >= 0 ? 'positive' : 'negative'
+  const prezzo = mercato?.prezzo ?? null
+  const costo = misure.filter(m => ['pe', 'pb', 'evebitda', 'pfcf', 'ptbv', 'pnav', 'paffo', 'dy'].includes(m.key) && !m.nonApplicabile)
+  const azienda = [...qual.redditivita, ...qual.crescita, ...qual.solidita, ...qual.cassa]
+    .filter(i => ['roe', 'roic', 'rote', 'mop', 'crRicavi', 'crEps', 'dnEbitda', 'cet1', 'combined', 'solv', 'mfcf', 'payoutAffo'].includes(i.key))
+  const attenzioni: string[] = []
+  if (qual.mancanti.length > 0) attenzioni.push(`Mancano ${qual.mancanti.length} dati chiave: i giudizi sono meno affidabili.`)
+  if (intr.usati.cent.length === 1) attenzioni.push('Il valore intrinseco si basa su un solo metodo.')
+  if (!ipMod) attenzioni.push('Le ipotesi sono quelle generiche del settore, non tarate su questo titolo.')
+
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <KpiCard label="Prezzo" color="#4a6fa1" value={fmtMisura(prezzo?.valore ?? null, 'px', v)} delta={null}
-        badge={<span className="text-[11px] text-gray-400">{mercato?.manuale ? 'manuale' : 'ultima quotazione'}</span>}
-        minis={[{ label: 'Market cap', value: fmtMisura(cap?.valore ?? null, 'mln', v) }]} />
-      <KpiCard label="Valore intrinseco (centrale)" color="#3f6b4f" value={fmtMisura(intr.vi.cent, 'px', v)} delta={null}
-        badge={<span className="text-[11px] text-gray-400">{intr.usati.cent.length} metodi</span>}
-        minis={[
-          { label: 'Prudenziale', value: fmtMisura(intr.vi.prud, 'px', v) },
-          { label: 'Ottimistico', value: fmtMisura(intr.vi.ott, 'px', v) },
-        ]} />
-      <KpiCard label="Margine di sicurezza" color="#a9b092" tone={mosTone} value={esito.mos.cent == null ? 'N/D' : fmtSegnato(esito.mos.cent)} delta={null}
-        badge={<span className="text-[11px] text-gray-400">(VI − prezzo) ÷ VI</span>}
-        minis={[
-          { label: 'Prudenziale', value: esito.mos.prud == null ? 'N/D' : fmtSegnato(esito.mos.prud), tone: esito.mos.prud == null ? 'neutral' : esito.mos.prud >= 0 ? 'positive' : 'negative' },
-          { label: 'Ottimistico', value: esito.mos.ott == null ? 'N/D' : fmtSegnato(esito.mos.ott), tone: esito.mos.ott == null ? 'neutral' : esito.mos.ott >= 0 ? 'positive' : 'negative' },
-        ]} />
-      <div className={`rounded-lg border p-4 flex flex-col justify-between gap-2 ${TINTA_SEGNALE[esito.segnale]}`}>
-        <div>
-          <p className="text-sm font-medium opacity-80">Segnale di valutazione</p>
-          <p className="num-display text-2xl font-semibold mt-1">{esito.titolo}</p>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] opacity-70">Stima, non consiglio</span>
-          <button onClick={() => setPerche(true)} className="text-[12px] font-medium underline underline-offset-2">Perché?</button>
-        </div>
-        <Drawer open={perche} onClose={() => setPerche(false)} variant="center" title={esito.titolo} subtitle="Formula e motivazioni">
-          <ul className="space-y-2 text-sm text-gray-700">
-            {esito.motivazione.map((m, i) => <li key={i}>{m}</li>)}
-          </ul>
-        </Drawer>
+    <div className="space-y-3">
+      <div className="grid gap-3 lg:grid-cols-2">
+        <section className={`rounded-lg border p-4 space-y-3 ${TINTA_SEGNALE[esito.segnale]}`}>
+          <div className="flex items-center gap-2">
+            <p className="text-sm font-medium opacity-80 flex-1"><Voce k="vi">Valutazione</Voce></p>
+            <InfoBox title="Come leggere la valutazione">
+              <p>Dice se il <strong>prezzo</strong> di oggi è sotto o sopra il <strong>valore stimato</strong> dell&apos;azione. Non dice se l&apos;azienda è buona: per quello guarda la salute.</p>
+              <p>Il valore stimato è una media di più metodi, in tre scenari. La differenza tra valore e prezzo è il <strong>margine di sicurezza</strong>. Sotto trovi i passaggi del calcolo.</p>
+            </InfoBox>
+          </div>
+          <p className="num-display text-3xl font-semibold">{esito.titolo}</p>
+          {esito.mos.cent != null && prezzo != null && intr.vi.cent != null ? (
+            <>
+              <p className="text-sm">
+                Prezzo <strong className="font-mono">{fmtN(prezzo, 2)} {v}</strong> contro un valore stimato di <strong className="font-mono">{fmtN(intr.vi.cent, 2)} {v}</strong>
+                {' '}(<Voce k="mos">margine di sicurezza</Voce> <strong>{fmtSegnato(esito.mos.cent)}</strong>).
+              </p>
+              <div className="rounded-md bg-white/70 text-gray-700"><ScalaSintesi prud={intr.vi.prud} cent={intr.vi.cent} ott={intr.vi.ott} prezzo={prezzo} /></div>
+              <p className="text-[12px] opacity-90">{leggiScala(esito)}</p>
+            </>
+          ) : <p className="text-sm opacity-90">{esito.motivazione[0]}</p>}
+          <button onClick={() => onVai('intrinseco')} className="text-[12px] font-medium underline underline-offset-2">Vedi metodi e scenari</button>
+        </section>
+
+        <section className={`rounded-lg border p-4 space-y-3 ${TINTA_SALUTE[salute.livello]}`}>
+          <div className="flex items-center gap-2">
+            <p className="text-sm font-medium opacity-80 flex-1"><Voce k="salute">Salute dell&apos;azienda</Voce></p>
+            <InfoBox title="Come leggere la salute">
+              <p>Riassume quattro aspetti: <strong>redditività</strong> (quanto guadagna), <strong>crescita</strong>, <strong>solidità</strong> (debiti) e <strong>cassa</strong>. Ogni indicatore ha un semaforo con soglie visibili.</p>
+              <p>Verde vale 1, ambra 0,5, rosso 0; la media dà il giudizio (≥ 75% solida, ≥ 50% discreta, sotto debole). Se un indicatore critico di solidità è rosso, il giudizio non può essere &ldquo;solida&rdquo;.</p>
+              <p>È indipendente dal prezzo: un&apos;ottima azienda può essere cara.</p>
+            </InfoBox>
+          </div>
+          <p className="num-display text-3xl font-semibold">{salute.titolo}</p>
+          <p className="text-[12px] opacity-90">{salute.nota}</p>
+          {(salute.forti.length > 0 || salute.deboli.length > 0) && (
+            <ul className="text-sm space-y-1">
+              {salute.forti.map((f, i) => <li key={`f${i}`} className="flex gap-2"><i className="mt-1.5 h-2 w-2 rounded-full bg-green-600 shrink-0" />{f}</li>)}
+              {salute.deboli.map((f, i) => <li key={`d${i}`} className="flex gap-2"><i className="mt-1.5 h-2 w-2 rounded-full bg-amber-500 shrink-0" />{f}</li>)}
+            </ul>
+          )}
+          <button onClick={() => onVai('qualita')} className="text-[12px] font-medium underline underline-offset-2">Vedi tutti gli indicatori</button>
+        </section>
       </div>
+
+      <section className="card">
+        <details open>
+          <summary className="num-display text-base font-semibold text-gray-900 cursor-pointer">Come ci siamo arrivati</summary>
+          <ol className="mt-3 space-y-2 text-sm text-gray-700">
+            {passi.map(p => <li key={p.titolo}><p className="font-medium text-gray-900">{p.titolo}</p><p className="text-gray-600">{p.testo}</p></li>)}
+          </ol>
+          <p className="mt-3 text-[11px] text-gray-400">È una stima basata sui dati e sulle ipotesi inseriti, non un consiglio di acquisto o vendita.</p>
+        </details>
+      </section>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <section className="card">
+          <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Quanto costa <span className="text-gray-400 font-normal">· clicca un nome per la spiegazione</span></h3>
+          <ul className="grid grid-cols-2 gap-2">
+            {costo.map(m => (
+              <li key={m.key} className="rounded-md border border-surface-100 px-3 py-2">
+                <p className="text-[12px] text-gray-500"><Voce k={m.key} valore={fmtMisura(m.valore, m.fmt)}>{m.label}</Voce></p>
+                <p className="font-mono tabular-nums font-semibold text-gray-900">{m.valore == null ? <button onClick={onScheda} className="text-amber-700 text-sm font-normal hover:underline">N/D · inserisci</button> : fmtMisura(m.valore, m.fmt)}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className="card">
+          <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Com&apos;è l&apos;azienda <span className="text-gray-400 font-normal">· clicca un nome per la spiegazione</span></h3>
+          <ul className="grid grid-cols-2 gap-2">
+            {azienda.map(i => (
+              <li key={i.key} className="rounded-md border border-surface-100 px-3 py-2">
+                <p className="text-[12px] text-gray-500 flex items-center gap-1.5"><i className={`h-2 w-2 rounded-full ${PUNTO[i.stato]}`} /><Voce k={i.key} valore={fmtMisura(i.valore, i.fmt)}>{i.label}</Voce></p>
+                <p className="font-mono tabular-nums font-semibold text-gray-900">{i.valore == null ? 'N/D' : fmtMisura(i.valore, i.fmt)}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      {attenzioni.length > 0 && (
+        <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="font-medium">Da tenere presente:</span>
+          {attenzioni.map((a, i) => <span key={i}>{a}</span>)}
+          <button onClick={onIpotesi} className="underline font-medium">Adatta le ipotesi</button>
+        </div>
+      )}
     </div>
   )
 }
@@ -116,10 +224,11 @@ export function TabValutazione({ misure, onScheda }: { misure: Misura[]; onSched
   return (
     <section className="card !p-0 overflow-hidden">
       <header className="flex items-center gap-2 px-4 py-3 border-b border-surface-100">
-        <h2 className="num-display text-base font-semibold text-gray-900 flex-1">Quanto costa il titolo</h2>
+        <h2 className="num-display text-base font-semibold text-gray-900 flex-1">Multipli: quanto costa il titolo</h2>
         <InfoBox title="Come si legge">
-          <p>Qui ci sono solo i <strong>multipli di prezzo</strong>: dicono quanto paghi, non se l&apos;azienda è buona (per quello c&apos;è la scheda Qualità).</p>
-          <p>Ogni riga mostra la formula. <strong>N/D</strong> = dato mancante, mai stimato: lo inserisci tu nella scheda dati. Le righe grigie non hanno senso per il settore scelto.</p>
+          <p>I <strong>multipli</strong> misurano quanto paghi rispetto a ciò che l&apos;azienda guadagna o possiede. Esempio: P/E 15 = paghi 15 per ogni 1 di utile annuo.</p>
+          <p>Più basso = più economico, ma va confrontato con aziende simili e con la storia del titolo: un multiplo basso può anche segnalare problemi. Non dicono se l&apos;azienda è buona (per quello c&apos;è &ldquo;Salute azienda&rdquo;).</p>
+          <p>Clicca il nome di un indicatore per la spiegazione. <strong>N/D</strong> = dato mancante, mai stimato: lo inserisci tu. Le righe grigie non hanno senso per il settore scelto.</p>
         </InfoBox>
       </header>
       <div className="overflow-x-auto">
@@ -128,7 +237,7 @@ export function TabValutazione({ misure, onScheda }: { misure: Misura[]; onSched
           <tbody>
             {misure.map(m => (
               <tr key={m.key} className={m.nonApplicabile ? 'opacity-50' : ''}>
-                <td className="table-td font-medium">{m.label}</td>
+                <td className="table-td font-medium"><Voce k={m.key} valore={fmtMisura(m.valore, m.fmt)}>{m.label}</Voce></td>
                 <td className="table-td text-right font-mono tabular-nums" data-label="Valore">
                   {m.valore != null ? fmtMisura(m.valore, m.fmt) : m.nonApplicabile ? <span className="text-gray-400">n/a</span>
                     : <button onClick={onScheda} className="text-amber-700 hover:underline">N/D · inserisci</button>}
@@ -155,7 +264,7 @@ function RigaIndicatore({ i }: { i: Indicatore }) {
     <li className="flex items-start gap-3 py-2 border-b border-surface-100 last:border-b-0">
       <span className={`mt-1.5 h-2.5 w-2.5 rounded-full shrink-0 ${PUNTO[i.stato]}`} title={ETICHETTA[i.stato]} />
       <div className="min-w-0 flex-1">
-        <p className="text-sm text-gray-800">{i.label}</p>
+        <p className="text-sm text-gray-800"><Voce k={i.key} valore={fmtMisura(i.valore, i.fmt)}>{i.label}</Voce></p>
         <p className="text-[11px] text-gray-400 leading-snug">{i.valore == null && i.motivo ? i.motivo : i.formula}{soglia ? ` · ${soglia}` : ''}</p>
       </div>
       <p className="font-mono tabular-nums text-sm font-semibold text-gray-900 whitespace-nowrap">{i.valore == null ? 'N/D' : fmtMisura(i.valore, i.fmt)}</p>
@@ -185,9 +294,9 @@ export function TabQualita({ q, settore, onScheda }: { q: Qualita; settore: Sett
           <span className="flex items-center gap-1"><i className={`h-2.5 w-2.5 rounded-full ${PUNTO.nd}`} />{n('nd')}</span>
         </div>
         <InfoBox title="Come si legge">
-          <p>Qui si misura <strong>quanto è buona l&apos;azienda</strong>, indipendentemente dal prezzo. Un&apos;azienda eccellente può essere cara e viceversa.</p>
-          <p>Il semaforo applica soglie semplici e visibili sotto ogni indicatore (le modifichi in Ipotesi). Non è un voto: è un controllo rapido da leggere insieme ai numeri.</p>
-          <p>Gli indicatori cambiano col settore ({settore}): per le banche non ha senso il debito/EBITDA, per i REIT l&apos;utile contabile.</p>
+          <p>Qui si misura <strong>quanto è buona l&apos;azienda</strong>, a prescindere dal prezzo: un&apos;ottima azienda può essere cara e una mediocre economica.</p>
+          <p>Ogni indicatore ha un <strong>semaforo</strong>: verde = buono, ambra = da osservare, rosso = debole. Le soglie sono scritte sotto ogni riga e le puoi cambiare in Ipotesi. Clicca il nome per sapere cos&apos;è e da dove deriva.</p>
+          <p>Si guardano quattro cose: <strong>redditività</strong> (quanto guadagna), <strong>crescita</strong>, <strong>solidità</strong> (quanto debito ha) e <strong>cassa</strong> (quanta ne produce). Gli indicatori cambiano col settore ({settore}).</p>
         </InfoBox>
       </section>
       {q.mancanti.length > 0 && (
@@ -209,6 +318,15 @@ export function TabQualita({ q, settore, onScheda }: { q: Qualita; settore: Sett
 }
 
 // ───────────── Valore intrinseco ─────────────
+
+function ScalaSintesi(p: { prud: number | null; cent: number | null; ott: number | null; prezzo: number | null }) {
+  return (
+    <div>
+      <Scala {...p} />
+      <p className="px-3 pb-2 text-[10px] text-gray-500">Barra = da scenario prudenziale a ottimistico · tacca verde = valore centrale · linea nera = prezzo</p>
+    </div>
+  )
+}
 
 function Scala({ prud, cent, ott, prezzo }: { prud: number | null; cent: number | null; ott: number | null; prezzo: number | null }) {
   const v = [prud, cent, ott, prezzo].filter((x): x is number => x != null)
@@ -238,38 +356,39 @@ function Scala({ prud, cent, ott, prezzo }: { prud: number | null; cent: number 
   )
 }
 
-export function TabIntrinseco({ intr, esito, ip, mercato, onIpotesi }: { intr: Intrinseco; esito: Esito; ip: Ipotesi; mercato: Mercato | null; onIpotesi: () => void }) {
+export function TabIntrinseco({ intr, esito, mercato, onIpotesi }: { intr: Intrinseco; esito: Esito; mercato: Mercato | null; onIpotesi: () => void }) {
   const v = mercato?.valuta ?? ''
   const prezzo = mercato?.prezzo ?? null
   return (
     <section className="card !p-0 overflow-hidden">
       <header className="flex items-center gap-2 px-4 py-3 border-b border-surface-100">
-        <h2 className="num-display text-base font-semibold text-gray-900 flex-1">Valore intrinseco per metodo e scenario</h2>
+        <h2 className="num-display text-base font-semibold text-gray-900 flex-1">Valore intrinseco: metodi e scenari</h2>
         <button onClick={onIpotesi} className="btn-secondary !py-1.5 !text-[12px]">Modifica ipotesi</button>
         <InfoBox title="Come si legge">
-          <p>Ogni metodo stima il valore per azione con tre set di ipotesi: <strong>prudenziale</strong>, <strong>centrale</strong>, <strong>ottimistico</strong>. Il valore intrinseco finale è la media dei metodi disponibili (per le industriali: DCF pesato {ip.pesoDcf}% contro la media dei multipli).</p>
-          <p>Il <strong>margine di sicurezza</strong> è (valore intrinseco − prezzo) ÷ valore intrinseco: positivo = il prezzo è sotto il valore stimato.</p>
-          <p>Tutto dipende dalle ipotesi che puoi cambiare: sono assunzioni, non dati. Le formule sono sotto ogni metodo.</p>
+          <p>Il <strong>valore intrinseco</strong> è il prezzo &ldquo;giusto&rdquo; stimato per un&apos;azione. Si ottiene con più metodi (righe della tabella) e tre scenari: <strong>prudenziale</strong> (ipotesi pessimistiche), <strong>centrale</strong> e <strong>ottimistico</strong>.</p>
+          <p>Nella scala in alto: la <strong>barra</strong> va dal valore prudenziale all&apos;ottimistico, la <strong>tacca verde</strong> è il centrale, la <strong>linea nera</strong> è il prezzo. Prezzo a sinistra della barra = molto conveniente; dentro la barra = prezzo in linea; a destra = caro.</p>
+          <p>Il <strong>margine di sicurezza</strong> è la distanza tra valore e prezzo: positivo = prezzo sotto il valore. La stima dipende dalle ipotesi (pulsante Modifica ipotesi): sono assunzioni tue, non dati. Clicca un metodo per vedere come funziona.</p>
         </InfoBox>
       </header>
-      <Scala prud={intr.vi.prud} cent={intr.vi.cent} ott={intr.vi.ott} prezzo={prezzo} />
+      <ScalaSintesi prud={intr.vi.prud} cent={intr.vi.cent} ott={intr.vi.ott} prezzo={prezzo} />
+      {esito.mos.cent != null && <p className="px-4 pb-3 text-sm text-gray-700">{leggiScala(esito)}</p>}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[560px]">
           <thead>
-            <tr><th className="table-th">Metodo</th>{SCENARI.map(s => <th key={s.id} className="table-th text-right">{s.label}</th>)}</tr>
+            <tr><th className="table-th">Metodo</th>{SCENARI.map(s => <th key={s.id} className="table-th text-right"><Voce k="scenari">{s.label}</Voce></th>)}</tr>
           </thead>
           <tbody>
             {intr.metodi.map(m => (
               <tr key={m.id}>
                 <td className="table-td">
-                  <p className="font-medium text-gray-800">{m.label}</p>
+                  <p className="font-medium text-gray-800"><Voce k={`m:${m.id}`}>{m.label}</Voce></p>
                   <p className="text-[11px] text-gray-400 leading-snug">{m.valori.cent == null && m.motivo ? `N/D: ${m.motivo}` : m.formula}</p>
                 </td>
                 {SCENARI.map(s => <td key={s.id} className="table-td text-right font-mono tabular-nums">{m.valori[s.id] == null ? <span className="text-gray-300">N/D</span> : fmtN(m.valori[s.id]!, 2)}</td>)}
               </tr>
             ))}
             <tr className="bg-surface-50">
-              <td className="table-td font-semibold text-gray-900">Valore intrinseco {v && `(${v})`}</td>
+              <td className="table-td font-semibold text-gray-900"><Voce k="vi">Valore intrinseco</Voce> {v && `(${v})`}</td>
               {SCENARI.map(s => <td key={s.id} className="table-td text-right font-mono tabular-nums font-semibold">{intr.vi[s.id] == null ? 'N/D' : fmtN(intr.vi[s.id]!, 2)}</td>)}
             </tr>
             <tr>
@@ -277,7 +396,7 @@ export function TabIntrinseco({ intr, esito, ip, mercato, onIpotesi }: { intr: I
               {SCENARI.map(s => <td key={s.id} className="table-td text-right font-mono tabular-nums text-gray-600">{prezzo == null ? 'N/D' : fmtN(prezzo, 2)}</td>)}
             </tr>
             <tr>
-              <td className="table-td font-semibold">Margine di sicurezza</td>
+              <td className="table-td font-semibold"><Voce k="mos">Margine di sicurezza</Voce></td>
               {SCENARI.map(s => {
                 const m = esito.mos[s.id]
                 return <td key={s.id} className={`table-td text-right font-mono tabular-nums font-semibold ${m == null ? 'text-gray-300' : m >= 0 ? 'text-green-700' : 'text-red-700'}`}>{m == null ? 'N/D' : fmtSegnato(m)}</td>
@@ -314,7 +433,8 @@ export function TabStorico({ serie, snapshots, valuta, onSalva, salvando }: {
         <header className="flex items-center gap-2 px-4 py-3 border-b border-surface-100">
           <h2 className="num-display text-base font-semibold text-gray-900 flex-1">KPI per anno</h2>
           <InfoBox title="Come si legge">
-            <p>Andamento dei principali indicatori sui bilanci annuali salvati. Servono almeno due anni per vedere una tendenza.</p>
+            <p>Mostra come sono cambiati negli anni i principali numeri dell&apos;azienda, dai bilanci annuali salvati. Cerca la <strong>tendenza</strong>: ricavi, utile per azione e cassa che crescono, margini stabili o in aumento e debito che non sale sono buoni segni.</p>
+            <p>Sotto al grafico trovi cosa significa l&apos;indicatore selezionato e come è calcolato. Servono almeno due anni.</p>
           </InfoBox>
         </header>
         <div className="px-4 py-2 overflow-x-auto"><SegmentedControl options={KPI_STORICO.map(k => ({ value: k.value, label: k.label }))} value={kpi} onChange={setKpi} ariaLabel="KPI" /></div>
@@ -327,13 +447,29 @@ export function TabStorico({ serie, snapshots, valuta, onSalva, salvando }: {
             <Bar dataKey="v" fill="#5c8752" radius={[4, 4, 0, 0]} />
           </BarChart>
         )}
+              {(() => {
+          const g = GLOSSARIO[kpi]
+          const validi = dati.filter(d => d.v != null)
+          const prima = validi[0], ultima = validi[validi.length - 1]
+          const tendenza = prima && ultima && prima !== ultima && prima.v != null && ultima.v != null
+            ? `Da ${fmtMisura(prima.v, def.fmt)} (${prima.anno}) a ${fmtMisura(ultima.v, def.fmt)} (${ultima.anno}).` : ''
+          return (
+            <div className="px-4 pb-4 text-[13px] text-gray-600 space-y-1">
+              {tendenza && <p className="font-medium text-gray-800">{tendenza}</p>}
+              <p><strong>{g.nome}.</strong> {g.cosa}</p>
+              <p><span className="text-gray-400">Come si calcola:</span> {g.come}</p>
+              <p><span className="text-gray-400">Come leggerlo:</span> {g.lettura}</p>
+            </div>
+          )
+        })()}
       </section>
       <section className="card !p-0 overflow-hidden">
         <header className="flex items-center gap-2 px-4 py-3 border-b border-surface-100">
           <h2 className="num-display text-base font-semibold text-gray-900 flex-1">Valore intrinseco nel tempo</h2>
           <button onClick={onSalva} disabled={salvando} className="btn-primary !py-1.5 !text-[12px]">{salvando ? 'Salvo…' : 'Salva istantanea'}</button>
           <InfoBox title="Come si legge">
-            <p>Ogni istantanea fotografa prezzo, valore intrinseco (con le ipotesi di quel giorno) e margine di sicurezza. Ne salvi una quando aggiorni i dati: così vedi come cambia la stima nel tempo.</p>
+            <p>Un&apos;<strong>istantanea</strong> salva la stima di oggi: prezzo, valore intrinseco (con le ipotesi di quel momento) e margine di sicurezza. Premi &ldquo;Salva istantanea&rdquo; ogni volta che aggiorni i dati o rivedi le ipotesi: nel tempo vedrai se il prezzo si avvicina al valore o se la stima cambia.</p>
+            <p>Il grafico serve ad avere memoria delle tue valutazioni, non a prevedere il prezzo.</p>
           </InfoBox>
         </header>
         {dSnap.length < 2 ? <p className="px-4 py-8 text-sm text-gray-400">{dSnap.length === 0 ? 'Nessuna istantanea salvata.' : 'Una sola istantanea: ne serve un\'altra per vedere l\'andamento.'}</p> : grafico(

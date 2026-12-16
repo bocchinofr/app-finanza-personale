@@ -172,7 +172,20 @@ export function SchedaDati({ periodi, settore, onChange, onImportaSec, importand
 
 // ───────────── ipotesi ─────────────
 
-type Param = { k: keyof Scen; label: string; unit: string; step: number }
+type Param = { k: keyof Scen; label: string; unit: string; step: number; hint?: string }
+const HINT: Partial<Record<keyof Scen, string>> = {
+  g1: 'Quanto cresce all\'anno la cassa libera all\'inizio; poi rallenta fino alla crescita terminale.',
+  wacc: 'Rendimento minimo che pretendi: più è alto, più il valore stimato scende.',
+  gT: 'Crescita annua per sempre dopo gli anni di proiezione (di solito 1-3%).',
+  ke: 'Rendimento che pretendi sul capitale investito: più è alto, più il valore scende.',
+  peT: 'Quanti anni di utile consideri un prezzo giusto. Usa il multiplo di aziende simili.',
+  evEbitdaT: 'Multiplo giusto tra valore dell\'azienda e margine operativo lordo.',
+  pFcfT: 'Quanti anni di cassa libera consideri un prezzo giusto.',
+  pTbvT: 'Prezzo giusto rispetto al patrimonio tangibile (1 = uguale).',
+  pbT: 'Prezzo giusto rispetto al patrimonio (1 = uguale).',
+  pAffoT: 'Quanti anni di cassa degli affitti consideri un prezzo giusto.',
+  scontoNav: 'Sconto con cui il mercato prezza di solito il valore dei beni posseduti.',
+}
 const PARAM: Record<Settore, Param[]> = {
   industriale: [
     { k: 'g1', label: 'Crescita FCF iniziale', unit: '%', step: 0.5 }, { k: 'wacc', label: 'Tasso di sconto (WACC)', unit: '%', step: 0.5 },
@@ -226,12 +239,16 @@ export function IpotesiPannello({ ip, soglie, settore, prezzoManuale, valutaPrez
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-2">
-        <p className="text-sm text-gray-600 flex-1">Tutte le ipotesi sono tue e modificabili: i calcoli si aggiornano subito.</p>
-        <InfoBox title="Come funzionano le ipotesi">
-          <p>Qui scegli <strong>quanto cresce</strong> l&apos;azienda, <strong>quanto sconti</strong> i flussi futuri e <strong>che multipli</strong> consideri giusti, in tre scenari. Cambiano il valore intrinseco, non i dati di bilancio.</p>
-          <p>Come multipli target usa la mediana di aziende simili o il multiplo storico del titolo: qui li decidi tu.</p>
-        </InfoBox>
+      <div className="space-y-2">
+        <div className="flex items-start gap-2">
+          <p className="text-sm text-gray-700 flex-1"><strong>A cosa servono.</strong> Le ipotesi guidano solo il <strong>valore intrinseco</strong> e quindi il verdetto &ldquo;sottovalutata / sopravvalutata&rdquo;. Non cambiano i dati di bilancio né il giudizio di salute.</p>
+          <InfoBox title="Come funzionano le ipotesi">
+            <p>Per stimare quanto vale un&apos;azione bisogna immaginare il futuro: <strong>quanto crescerà</strong>, <strong>che rendimento pretendi</strong> e <strong>che multipli</strong> consideri giusti. Queste scelte sono tue e si fanno in tre scenari: prudenziale, centrale, ottimistico.</p>
+            <p>Se non le tocchi vale un set <strong>generico per il settore</strong>: il verdetto resta indicativo. Più le adatti all&apos;azienda (per esempio con la crescita storica o i multipli di aziende simili), più è affidabile.</p>
+            <p>Ogni modifica ricalcola subito la pagina. &ldquo;Ripristina valori base&rdquo; riporta tutto al set generico.</p>
+          </InfoBox>
+        </div>
+        <p className="text-[12px] text-gray-500">Puoi sempre lasciare i valori base e usare la pagina come primo controllo. Per approfondire, cambia un parametro alla volta e guarda cosa succede al valore.</p>
       </div>
 
       <section>
@@ -276,7 +293,7 @@ export function IpotesiPannello({ ip, soglie, settore, prezzoManuale, valutaPrez
             <tbody>
               {PARAM[settore].map(p => (
                 <tr key={p.k}>
-                  <td className="table-td">{p.label} <span className="text-gray-400">({p.unit})</span></td>
+                  <td className="table-td">{p.label} <span className="text-gray-400">({p.unit})</span>{HINT[p.k] && <span className="block text-[11px] text-gray-400 leading-snug">{HINT[p.k]}</span>}</td>
                   {SCENARI.map(s => <td key={s.id} className="table-td !p-1 w-28"><Num value={ip.scen[s.id][p.k]} step={p.step} onChange={n => n != null && setScen(s.id, p.k, n)} /></td>)}
                 </tr>
               ))}

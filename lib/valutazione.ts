@@ -13,12 +13,17 @@ export const SCENARI: { id: ScenId; label: string }[] = [
   { id: 'ott', label: 'Ottimistico' },
 ]
 
-export const SETTORI: { value: Settore; label: string; nota: string }[] = [
-  { value: 'industriale', label: 'Industriale / Tech', nota: 'DCF sul free cash flow + multipli (P/E, EV/EBITDA, P/FCF).' },
-  { value: 'banca', label: 'Banca', nota: 'P/TBV giustificato da ROTE e costo del capitale + multipli su utile e patrimonio tangibile. Niente EV/EBITDA né FCF.' },
-  { value: 'assicurazione', label: 'Assicurazione', nota: 'P/B giustificato da ROE, P/E e dividendi attualizzati. Niente EV/EBITDA né FCF.' },
-  { value: 'holding', label: 'Holding', nota: 'NAV (valore delle partecipazioni) con sconto, più P/B come controllo.' },
-  { value: 'reit', label: 'REIT / Immobiliare', nota: 'P/AFFO e NAV con sconto, più dividendi attualizzati. L\'utile contabile non è la misura giusta.' },
+export const SETTORI: { value: Settore; label: string; nota: string; scegli: string; esempi: string }[] = [
+  { value: 'industriale', label: 'Industriale / Tech', nota: 'Valore stimato con DCF (flussi di cassa futuri) e multipli di utile, cassa e margine.',
+    scegli: 'Aziende che vendono prodotti o servizi e producono cassa: tecnologia, industria, beni di consumo, farmaceutica, energia, utility.', esempi: 'Apple, Microsoft, Nestlé, Enel' },
+  { value: 'banca', label: 'Banca', nota: 'Valore stimato sul patrimonio tangibile e sulla redditività (ROTE). Debito e cassa non contano come per le altre aziende.',
+    scegli: 'Il mestiere è prestare e raccogliere denaro: contano utili, patrimonio e qualità dei crediti.', esempi: 'Intesa Sanpaolo, UniCredit, JPMorgan' },
+  { value: 'assicurazione', label: 'Assicurazione', nota: 'Valore stimato sul patrimonio, sull\'utile e sui dividendi. Niente EV/EBITDA né FCF.',
+    scegli: 'Incassa premi, li investe e paga i sinistri: contano patrimonio, utile tecnico e solidità (Solvency).', esempi: 'Generali, Allianz, Unipol' },
+  { value: 'holding', label: 'Holding / Conglomerato', nota: 'Valore stimato sul valore delle cose possedute (NAV) con uno sconto, più il rapporto prezzo/patrimonio (P/B).',
+    scegli: 'Possiede quote di altre società o un mix di attività diverse e vale soprattutto per ciò che possiede.', esempi: 'Berkshire Hathaway (BRK-B), Exor, Investor AB' },
+  { value: 'reit', label: 'REIT / Immobiliare', nota: 'Valore stimato su AFFO (cassa degli affitti), NAV e dividendi. L\'utile contabile non è la misura giusta.',
+    scegli: 'Possiede immobili e distribuisce gli affitti: Realty Income, Prologis, immobiliari quotate.', esempi: 'Realty Income, Prologis, Igd' },
 ]
 
 export type Campo =
@@ -498,3 +503,127 @@ export function fmtMisura(v: number | null, fmt: Fmt, valuta = ''): string {
   return `${fmtN(v, 2)}${valuta ? ' ' + valuta : ''}`
 }
 export const fmtSegnato = (n: number) => `${n >= 0 ? '+' : '−'}${fmtN(Math.abs(n), 1)}%`
+
+// ───────────── glossario: cosa sono gli indicatori e da dove derivano ─────────────
+
+export interface Voce { nome: string; cosa: string; come: string; lettura: string }
+export const GLOSSARIO: Record<string, Voce> = {
+  // prezzo e multipli
+  prezzo: { nome: 'Prezzo', cosa: 'L\'ultima quotazione di una azione.', come: 'Da Yahoo Finance (o inserito da te in Ipotesi).', lettura: 'Da solo non dice se è caro o economico: va confrontato con il valore dell\'azienda.' },
+  mktcap: { nome: 'Market cap (capitalizzazione)', cosa: 'Quanto costerebbe comprare tutta l\'azienda ai prezzi di oggi.', come: 'Prezzo × numero di azioni.', lettura: 'Serve a capire la dimensione. Le società piccole sono di solito più rischiose.' },
+  pe: { nome: 'P/E (prezzo/utile)', cosa: 'Quanto paghi per ogni 1 di utile annuo dell\'azienda.', come: 'Prezzo ÷ utile per azione (EPS), dal bilancio.', lettura: 'Più basso = più economico, ma un P/E basso può nascondere problemi. Confrontalo con aziende simili e con la storia del titolo. Non ha senso se l\'utile è negativo.' },
+  fpe: { nome: 'Forward P/E', cosa: 'Come il P/E, ma sull\'utile atteso per il prossimo anno.', come: 'Prezzo ÷ EPS atteso, che inserisci tu in Ipotesi (non viene mai dedotto).', lettura: 'Se è molto più basso del P/E, ci si aspetta utili in crescita.' },
+  pb: { nome: 'P/B (prezzo/patrimonio)', cosa: 'Quanto paghi rispetto al patrimonio netto (attività meno debiti).', come: 'Market cap ÷ patrimonio netto.', lettura: 'Sotto 1 = paghi meno del valore contabile. Molto usato per banche, assicurazioni e holding; poco per aziende che valgono per i profitti futuri.' },
+  evebitda: { nome: 'EV/EBITDA', cosa: 'Prezzo dell\'intera azienda (azioni + debito netto) rispetto al suo margine operativo lordo. Permette di confrontare aziende con diverso debito.', come: '(Market cap + debito − cassa) ÷ (utile operativo + ammortamenti).', lettura: 'Più basso = più economico. Valori tra 8 e 12 sono spesso considerati nella norma per aziende mature, ma dipende molto dal settore.' },
+  pfcf: { nome: 'P/FCF (prezzo/cassa libera)', cosa: 'Quanto paghi per ogni 1 di cassa libera che l\'azienda genera.', come: 'Market cap ÷ (cassa operativa − investimenti).', lettura: 'Più basso = meglio. La cassa è più difficile da "ritoccare" dell\'utile contabile.' },
+  dy: { nome: 'Dividend yield', cosa: 'Quanto dividendo incassi in un anno, in % sul prezzo.', come: 'Dividendo per azione ÷ prezzo.', lettura: 'Alto non è per forza buono: può dipendere da un prezzo in calo o da un dividendo a rischio.' },
+  ptbv: { nome: 'P/TBV', cosa: 'Come il P/B ma sul patrimonio "concreto", senza avviamento e immateriali.', come: 'Market cap ÷ patrimonio tangibile.', lettura: 'Il riferimento classico per le banche: intorno a 1 = prezzo uguale al patrimonio concreto.' },
+  pnav: { nome: 'Prezzo / NAV', cosa: 'Quanto paghi rispetto al valore netto di ciò che la società possiede.', come: 'Market cap ÷ NAV (inserito da te).', lettura: 'Sotto 1 = compri con sconto sul valore dei beni.' },
+  paffo: { nome: 'P/AFFO', cosa: 'Multiplo tipico dei REIT: AFFO è la cassa degli affitti dopo le spese di manutenzione e sostituisce l\'utile contabile.', come: 'Market cap ÷ AFFO (da relazione della società).', lettura: 'Più basso = più economico. Confronta con REIT dello stesso tipo.' },
+  // qualità
+  roe: { nome: 'ROE (rendimento sul patrimonio)', cosa: 'Quanto rende il capitale degli azionisti: utile per ogni 1 di patrimonio.', come: 'Utile netto ÷ patrimonio netto, dal bilancio.', lettura: 'Sopra 15% ottimo, 8–15% discreto, sotto 8% debole (soglie modificabili). Un debito alto può gonfiarlo: guardalo insieme alla solidità.' },
+  roic: { nome: 'ROIC (rendimento sul capitale investito)', cosa: 'Quanto rende tutto il capitale messo nell\'attività, sia degli azionisti sia dei creditori.', come: 'Utile operativo × (1 − tasse) ÷ (patrimonio + debito − cassa).', lettura: 'Se supera il costo del capitale (circa 8–10%) l\'azienda crea valore; sopra 12% è buono.' },
+  rote: { nome: 'ROTE', cosa: 'Come il ROE ma sul patrimonio tangibile: il rendimento "vero" di una banca.', come: 'Utile netto ÷ patrimonio tangibile.', lettura: 'Sopra 12% buono, sotto 7% debole.' },
+  mop: { nome: 'Margine operativo', cosa: 'Quanto resta di ogni 1 di ricavi dopo i costi dell\'attività.', come: 'Utile operativo (EBIT) ÷ ricavi.', lettura: 'Più alto = più forza nei prezzi. Guarda soprattutto se sale o scende negli anni.' },
+  mebitda: { nome: 'Margine EBITDA', cosa: 'Come il margine operativo, prima degli ammortamenti.', come: '(EBIT + ammortamenti) ÷ ricavi.', lettura: 'Utile per confrontare aziende con molti investimenti.' },
+  mnet: { nome: 'Margine netto', cosa: 'Quanto resta di ogni 1 di ricavi come utile finale.', come: 'Utile netto ÷ ricavi.', lettura: 'Più alto = meglio, ma cambia molto da settore a settore.' },
+  crRicavi: { nome: 'Crescita dei ricavi (CAGR)', cosa: 'Di quanto crescono in media i ricavi ogni anno.', come: 'Tasso annuo composto tra il primo e l\'ultimo bilancio annuale salvato.', lettura: 'Sopra 6% buona, 2–6% moderata, sotto 2% debole.' },
+  crEps: { nome: 'Crescita dell\'utile per azione (CAGR)', cosa: 'Di quanto cresce in media ogni anno l\'utile che spetta a ogni azione.', come: 'Tasso annuo composto dell\'EPS tra primo e ultimo anno.', lettura: 'Sopra 8% buona. Più importante dei ricavi per chi possiede azioni.' },
+  dnEbitda: { nome: 'Debito netto / EBITDA', cosa: 'In quanti anni di margine operativo lordo l\'azienda ripagherebbe il suo debito netto.', come: '(Debito finanziario − cassa) ÷ (EBIT + ammortamenti).', lettura: 'Sotto 2 solido, tra 2 e 3,5 da osservare, sopra 3,5 elevato. Negativo = più cassa che debito.' },
+  copInt: { nome: 'Copertura interessi', cosa: 'Quante volte l\'utile operativo copre gli interessi sul debito.', come: 'Utile operativo ÷ oneri finanziari.', lettura: 'Sopra 8 molto sicura, sotto 3 a rischio se gli utili calano.' },
+  dPat: { nome: 'Debito / patrimonio', cosa: 'Quanto debito c\'è per ogni 1 di patrimonio.', come: 'Debito finanziario ÷ patrimonio netto.', lettura: 'Sotto 0,5 prudente, sopra 1 più rischioso.' },
+  payoutAffo: { nome: 'Payout su AFFO', cosa: 'Quota della cassa degli affitti che viene distribuita come dividendo.', come: 'Dividendi totali ÷ AFFO.', lettura: 'Sotto 90% sostenibile, oltre 100% il dividendo non è coperto.' },
+  eqAttivo: { nome: 'Patrimonio / attivo', cosa: 'Quanta parte di ciò che l\'azienda possiede è finanziata con capitale proprio.', come: 'Patrimonio netto ÷ totale attivo.', lettura: 'Più alto = meno dipendenza dai debiti. Per le banche valori bassi sono normali.' },
+  cet1: { nome: 'CET1 ratio', cosa: 'Solidità patrimoniale di una banca rispetto ai rischi che ha in pancia.', come: 'Dato inserito dalla relazione della banca.', lettura: 'Sopra 13% solida; il minimo regolamentare è intorno al 10%.' },
+  npl: { nome: 'Crediti deteriorati', cosa: 'Quota dei prestiti che i clienti fanno fatica a ripagare.', come: 'Dato dalla relazione della banca.', lettura: 'Sotto 3% buono, sopra 6% problematico.' },
+  costInc: { nome: 'Cost/income', cosa: 'Quanto dei ricavi della banca se ne va in costi.', come: 'Dato dalla relazione della banca.', lettura: 'Sotto 55% efficiente, sopra 65% poco efficiente.' },
+  combined: { nome: 'Combined ratio', cosa: 'Costi e sinistri rispetto ai premi incassati.', come: 'Dato dalla relazione dell\'assicurazione.', lettura: 'Sotto 100% = l\'attività assicurativa è in utile da sola.' },
+  solv: { nome: 'Solvency II', cosa: 'Quanto capitale ha l\'assicurazione rispetto a quello richiesto dai regolatori.', come: 'Dato dalla relazione dell\'assicurazione.', lettura: 'Sopra 180% solida; sotto 150% da guardare con attenzione.' },
+  fcf: { nome: 'Free cash flow (cassa libera)', cosa: 'La cassa che resta dopo aver pagato gli investimenti: è ciò che può andare agli azionisti o ridurre il debito.', come: 'Cassa da attività operativa − investimenti (capex).', lettura: 'Positivo e in crescita è il segnale migliore. Se è negativo l\'azienda consuma cassa.' },
+  mfcf: { nome: 'Margine FCF', cosa: 'Quanta cassa libera produce ogni 1 di ricavi.', come: 'FCF ÷ ricavi.', lettura: 'Sopra 10% buono, sotto 4% debole.' },
+  conv: { nome: 'Conversione utile in cassa', cosa: 'Quanto dell\'utile contabile diventa davvero cassa.', come: 'FCF ÷ utile netto.', lettura: 'Intorno o sopra 100% è un buon segno; molto sotto può indicare utili "di carta".' },
+  ricavi: { nome: 'Ricavi', cosa: 'Quanto l\'azienda vende in un anno.', come: 'Dal conto economico.', lettura: 'Crescita costante = domanda sana.' },
+  eps: { nome: 'EPS (utile per azione)', cosa: 'Utile dell\'anno diviso il numero di azioni.', come: 'Utile netto diluito ÷ azioni.', lettura: 'Se cresce, ogni azione vale di più. Calcolo diluito = considera anche le azioni che potrebbero essere create.' },
+  // valore intrinseco
+  vi: { nome: 'Valore intrinseco', cosa: 'Il prezzo "giusto" stimato dell\'azione, in base ai fondamentali e alle tue ipotesi.', come: 'Media dei metodi disponibili (per le industriali: DCF con il peso scelto + media dei multipli).', lettura: 'È una stima, non un fatto: cambia se cambiano le ipotesi. Se il prezzo è sotto il valore c\'è margine di sicurezza.' },
+  mos: { nome: 'Margine di sicurezza', cosa: 'Di quanto il prezzo è sotto (o sopra) il valore stimato, in % del valore.', come: '(valore intrinseco − prezzo) ÷ valore intrinseco.', lettura: 'Positivo = prezzo sotto il valore: più è alto, più errore di stima puoi permetterti. Negativo = prezzo sopra il valore.' },
+  scenari: { nome: 'Tre scenari', cosa: 'Lo stesso calcolo con ipotesi pessimistiche, medie e ottimistiche.', come: 'Ogni scenario ha propri valori di crescita, sconto e multipli (in Ipotesi).', lettura: 'Se anche il prudenziale supera il prezzo il titolo è molto conveniente; se anche l\'ottimistico è sotto il prezzo è caro.' },
+  'm:dcf': { nome: 'DCF (flussi di cassa attualizzati)', cosa: 'Stima quanto valgono oggi tutti i flussi di cassa che l\'azienda produrrà in futuro.', come: 'Parte dal FCF attuale, lo fa crescere per alcuni anni (la crescita rallenta fino a quella "terminale"), poi sconta tutto al tasso richiesto (WACC), toglie il debito netto e divide per le azioni.', lettura: 'È il metodo più sensibile alle ipotesi: piccole variazioni di crescita o tasso cambiano molto il risultato.' },
+  'm:pe': { nome: 'Multiplo P/E target', cosa: 'Valore = utile per azione × P/E che consideri giusto per questa azienda.', come: 'EPS × P/E target (Ipotesi).', lettura: 'Semplice, ma dipende dal multiplo che scegli: usa quello di aziende simili.' },
+  'm:evebitda': { nome: 'Multiplo EV/EBITDA target', cosa: 'Valore dell\'azienda = margine operativo lordo × multiplo giusto, poi tolto il debito.', come: '(EBITDA × multiplo − debito netto) ÷ azioni.', lettura: 'Utile per confrontare aziende con debiti diversi.' },
+  'm:pfcf': { nome: 'Multiplo P/FCF target', cosa: 'Valore = cassa libera per azione × multiplo giusto.', come: 'FCF per azione × P/FCF target.', lettura: 'Il multiplo che sottende il valore della cassa generata.' },
+  'm:ptbv_g': { nome: 'P/TBV giustificato', cosa: 'Quanto dovrebbe valere una banca in base a quanto rende rispetto a ciò che costa il suo capitale.', come: '[(ROTE − g) ÷ (Ke − g)] × patrimonio tangibile per azione.', lettura: 'Una banca che rende più del costo del capitale merita di valere più del suo patrimonio.' },
+  'm:ptbv': { nome: 'Multiplo P/TBV target', cosa: 'Valore = patrimonio tangibile per azione × multiplo giusto.', come: 'TBV per azione × P/TBV target.', lettura: 'Controllo semplice sul patrimonio concreto.' },
+  'm:pb_g': { nome: 'P/B giustificato', cosa: 'Quanto dovrebbe valere in base a quanto rende il patrimonio rispetto al costo del capitale.', come: '[(ROE − g) ÷ (Ke − g)] × patrimonio per azione.', lettura: 'Chi rende più del costo del capitale merita di valere più del patrimonio.' },
+  'm:pb': { nome: 'Multiplo P/B target', cosa: 'Valore = patrimonio per azione × multiplo giusto.', come: 'Patrimonio per azione × P/B target.', lettura: 'Controllo semplice, usato per holding, banche e assicurazioni.' },
+  'm:ddm': { nome: 'Dividendi attualizzati', cosa: 'Valore = dividendi futuri, che crescono nel tempo, scontati a oggi.', come: 'Dividendo × (1 + g) ÷ (Ke − g).', lettura: 'Adatto solo a società che pagano dividendi stabili.' },
+  'm:nav': { nome: 'NAV con sconto', cosa: 'Valore netto di ciò che la società possiede, diminuito dello sconto con cui di solito il mercato la prezza.', come: '(NAV ÷ azioni) × (1 − sconto).', lettura: 'Il NAV lo stimi tu o lo prendi dalla società: è la parte più delicata.' },
+  'm:paffo': { nome: 'Multiplo P/AFFO target', cosa: 'Valore = cassa degli affitti per azione × multiplo giusto.', come: '(AFFO ÷ azioni) × P/AFFO target.', lettura: 'Metodo principale per i REIT.' },
+  // ipotesi
+  wacc: { nome: 'Tasso di sconto (WACC)', cosa: 'Il rendimento minimo che pretendi per investire in questa azienda.', come: 'Lo decidi tu (in Ipotesi).', lettura: 'Più è alto, più il valore stimato scende. 8–10% è un intervallo comune.' },
+  salute: { nome: 'Giudizio di salute', cosa: 'Sintesi dei semafori di qualità: redditività, crescita, solidità e cassa.', come: 'Ogni indicatore vale 1 se verde, 0,5 se ambra, 0 se rosso. Si fa la media: ≥ 75% Solida, ≥ 50% Discreta, sotto 50% Debole. Servono almeno 3 indicatori valutabili.', lettura: 'È un controllo rapido con soglie visibili, non un voto assoluto. Puoi cambiare le soglie in Ipotesi.' },
+}
+
+// ───────────── giudizio di salute ─────────────
+
+export interface GiudizioSalute { livello: 'solida' | 'discreta' | 'debole' | 'nd'; titolo: string; punteggio: number | null; forti: string[]; deboli: string[]; nota: string }
+const CRITICI = new Set(['dnEbitda', 'copInt', 'cet1', 'combined', 'solv', 'payoutAffo', 'npl'])
+
+export function giudizioSalute(q: Qualita): GiudizioSalute {
+  const tutti = [...q.redditivita, ...q.crescita, ...q.solidita, ...q.cassa]
+  const val = tutti.filter(i => i.stato === 'ok' || i.stato === 'warn' || i.stato === 'ko')
+  if (val.length < 3) return { livello: 'nd', titolo: 'Dati insufficienti', punteggio: null, forti: [], deboli: [], nota: `Servono almeno 3 indicatori valutabili (ora ${val.length}). Completa la scheda dati.` }
+  const pts = val.reduce((a, i) => a + (i.stato === 'ok' ? 1 : i.stato === 'warn' ? 0.5 : 0), 0) / val.length
+  let livello: GiudizioSalute['livello'] = pts >= 0.75 ? 'solida' : pts >= 0.5 ? 'discreta' : 'debole'
+  let nota = `Punteggio ${Math.round(pts * 100)}% su ${val.length} indicatori (verde = 1, ambra = 0,5, rosso = 0).`
+  const critico = val.find(i => i.stato === 'ko' && CRITICI.has(i.key))
+  if (livello === 'solida' && critico) { livello = 'discreta'; nota += ` Declassata a "discreta" perché "${critico.label}" è debole, e riguarda la solidità finanziaria.` }
+  const frase = (i: Indicatore) => `${i.label}: ${fmtMisura(i.valore, i.fmt)}`
+  return {
+    livello, titolo: livello === 'solida' ? 'Solida' : livello === 'discreta' ? 'Discreta' : 'Debole', punteggio: pts,
+    forti: val.filter(i => i.stato === 'ok').slice(0, 3).map(frase),
+    deboli: [...val.filter(i => i.stato === 'ko'), ...val.filter(i => i.stato === 'warn')].slice(0, 3).map(i => `${frase(i)}${i.stato === 'ko' ? ' (debole)' : ' (da osservare)'}`),
+    nota,
+  }
+}
+
+// ───────────── come si è arrivati al verdetto (passi in linguaggio semplice) ─────────────
+
+export function ipotesiModificate(s: Settore, ip: Ipotesi): boolean {
+  const d = defaultIpotesi(s)
+  return JSON.stringify(ip.scen) !== JSON.stringify(d.scen) || ip.fcfBase != null || ip.roteSost != null || ip.pesoDcf !== d.pesoDcf || ip.anni !== d.anni
+}
+
+export function passiVerdetto(settore: Settore, intr: Intrinseco, esito: Esito, prezzo: number | null, valuta: string, ip: Ipotesi, soglie: Soglie, mancanti: number): { titolo: string; testo: string }[] {
+  const n = (x: number | null) => (x == null ? 'N/D' : fmtN(x, 2))
+  const usati = intr.metodi.filter(m => m.valori.cent != null)
+  const passi: { titolo: string; testo: string }[] = []
+  passi.push({
+    titolo: '1. Ho stimato il valore con più metodi',
+    testo: usati.length ? `Scenario centrale, per azione (${valuta}): ${usati.map(m => `${m.label} ${n(m.valori.cent)}`).join(' · ')}.` : 'Nessun metodo ha dati sufficienti: completa la scheda dati.',
+  })
+  if (intr.vi.cent != null) {
+    passi.push({
+      titolo: '2. Ho riassunto i metodi in un valore intrinseco',
+      testo: (settore === 'industriale' && usati.some(m => m.gruppo === 'dcf') && usati.some(m => m.gruppo === 'multipli')
+        ? `Ho dato peso ${ip.pesoDcf}% al DCF e ${100 - ip.pesoDcf}% alla media dei multipli.` : 'Ho fatto la media dei metodi disponibili.')
+        + ` Risultato: ${n(intr.vi.cent)} (prudenziale ${n(intr.vi.prud)}, ottimistico ${n(intr.vi.ott)}).`,
+    })
+  }
+  if (esito.mos.cent != null && prezzo != null && intr.vi.cent != null) {
+    passi.push({
+      titolo: '3. Ho confrontato con il prezzo',
+      testo: `(${n(intr.vi.cent)} − ${n(prezzo)}) ÷ ${n(intr.vi.cent)} = ${fmtSegnato(esito.mos.cent)}. Positivo significa prezzo sotto il valore stimato.`,
+    })
+    passi.push({
+      titolo: '4. Ho applicato le tue soglie',
+      testo: `Sottovalutata se il margine è almeno ${fmtSegnato(soglie.sotto)}, sopravvalutata se è al massimo ${fmtSegnato(soglie.sopra)}, altrimenti correttamente valutata. Verdetto: ${esito.titolo}.`,
+    })
+  }
+  const att: string[] = []
+  att.push(ipotesiModificate(settore, ip) ? 'Le ipotesi sono state modificate da te.' : 'Le ipotesi sono quelle generiche di base per il settore: non sono tarate su questo titolo, quindi il verdetto è indicativo.')
+  if (usati.length < 2) att.push('Basata su un solo metodo: poco robusta.')
+  if (mancanti > 0) att.push(`Mancano ${mancanti} dati chiave nella scheda.`)
+  passi.push({ titolo: '5. Quanto fidarsi', testo: att.join(' ') })
+  return passi
+}

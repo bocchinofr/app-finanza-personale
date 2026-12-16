@@ -9,12 +9,12 @@ import LiquidTabs, { LiquidPanel } from '@/components/ui/LiquidTabs'
 import InfoBox from '@/components/ui/InfoBox'
 import Drawer from '@/components/ui/Drawer'
 import {
-  FasciaKpi, FonteStrip, Mercato, Snapshot, TabIntrinseco, TabQualita, TabStorico, TabValutazione,
+  FonteStrip, Mercato, Snapshot, SpiegaProvider, TabIntrinseco, TabQualita, TabSintesi, TabStorico, TabValutazione,
 } from '@/components/valutazione/ValutazionePannelli'
 import { IpotesiPannello, SchedaDati } from '@/components/valutazione/ValutazioneInput'
 import {
   Esito, Ipotesi, Periodo, ScenId, Settore, SETTORI, Soglie,
-  calcolaEsito, calcolaIntrinseco, calcolaQualita, calcolaValutazione, defaultIpotesi, defaultSoglie, periodoRif, serieStorica,
+  calcolaEsito, calcolaIntrinseco, calcolaQualita, calcolaValutazione, defaultIpotesi, defaultSoglie, giudizioSalute, ipotesiModificate, passiVerdetto, periodoRif, serieStorica,
 } from '@/lib/valutazione'
 
 interface Titolo {
@@ -22,7 +22,7 @@ interface Titolo {
   periodi: Periodo[]; ipotesi: Ipotesi; soglie: Soglie; prezzo_manuale: number | null
 }
 interface Salvato { ticker: string; nome: string | null; settore: Settore }
-type Tab = 'valutazione' | 'qualita' | 'intrinseco' | 'storico'
+type Tab = 'sintesi' | 'valutazione' | 'qualita' | 'intrinseco' | 'storico'
 
 // Ipotesi e soglie salvate possono essere parziali (nuovi parametri aggiunti in seguito): si completano coi valori base
 function completaIpotesi(s: Settore, raw: Partial<Ipotesi> | null): Ipotesi {
@@ -43,7 +43,7 @@ export default function ValutazionePage() {
   const [titolo, setTitolo] = useState<Titolo | null>(null)
   const [mercato, setMercato] = useState<Mercato | null>(null)
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
-  const [tab, setTab] = useState<Tab>('valutazione')
+  const [tab, setTab] = useState<Tab>('sintesi')
   const [scheda, setScheda] = useState(false)
   const [ipotesiAperte, setIpotesiAperte] = useState(false)
   const [caricamento, setCaricamento] = useState(false)
@@ -79,7 +79,7 @@ export default function ValutazionePage() {
       soglie: completaSoglie(riga?.soglie as Partial<Soglie> | null),
       prezzo_manuale: riga?.prezzo_manuale ?? null,
     })
-    setInput(ticker); setMercato(null)
+    setInput(ticker); setMercato(null); setTab('sintesi')
     caricaSnapshots(uid, ticker)
     try {
       const r = await fetch(`/api/valutazione?tipo=prezzo&ticker=${encodeURIComponent(ticker)}`)
@@ -176,7 +176,9 @@ export default function ValutazionePage() {
     if (valuteDiverse) {
       esito = { mos: { prud: null, cent: null, ott: null }, segnale: 'nd', titolo: 'Valute diverse', motivazione: [`Bilancio in ${p!.valuta} e prezzo in ${merc.valuta}: imposta il cambio in Ipotesi per confrontarli. Nessun segnale viene dedotto.`] }
     }
-    return { p, merc, ip, misure, qual, intr, esito }
+    const salute = giudizioSalute(qual)
+    const passi = passiVerdetto(titolo.settore, intr, esito, valuteDiverse ? null : prezzo, merc.valuta, ip, titolo.soglie, qual.mancanti.length)
+    return { p, merc, ip, misure, qual, intr, esito, salute, passi, ipMod: ipotesiModificate(titolo.settore, ip) }
   }, [titolo, mercato])
 
   async function salvaSnapshot() {
@@ -196,10 +198,11 @@ export default function ValutazionePage() {
   }
 
   const cambiaSettore = (s: Settore) => modifica({ settore: s, ipotesi: { ...titolo!.ipotesi, scen: defaultIpotesi(s).scen } })
-  const notaSettore = titolo ? SETTORI.find(s => s.value === titolo.settore)?.nota : ''
+  const settoreDef = titolo ? SETTORI.find(s => s.value === titolo.settore) : undefined
   const portfolioTickers = new Set(pick.map(p => p.ticker))
 
   return (
+    <SpiegaProvider>
     <div className="max-w-[1680px] mx-auto space-y-4">
       {/* ricerca */}
       <section className="card !p-3 space-y-3">
@@ -218,10 +221,12 @@ export default function ValutazionePage() {
             </select>
           )}
           <span className="flex-1" />
-          <InfoBox title="Come funziona">
-            <p>Scegli un&apos;<strong>azione</strong> (non ETF): per i titoli USA importi i bilanci dalla SEC, per gli altri mercati compili la scheda dati (anche incollando da Excel).</p>
-            <p>L&apos;app calcola multipli, qualità, valore intrinseco e margine di sicurezza con <strong>formule visibili</strong> e ipotesi modificabili. Ciò che manca resta N/D, mai stimato.</p>
-            <p>Il risultato è una stima di valutazione, non un consiglio di acquisto. I dati restano salvati: puoi tornare quando vuoi.</p>
+          <InfoBox title="Come usare questa pagina">
+            <p><strong>1. Scegli un&apos;azione</strong> (non un ETF) e il tipo di azienda. Per i titoli USA premi &ldquo;Importa da SEC&rdquo; nella Scheda dati; per gli altri mercati compili la scheda (anche incollando da Excel).</p>
+            <p><strong>2. Leggi la Sintesi</strong>: a sinistra la <strong>valutazione</strong> (prezzo contro valore stimato), a destra la <strong>salute</strong> dell&apos;azienda. Sotto c&apos;è il percorso del calcolo, passo per passo.</p>
+            <p><strong>3. Approfondisci solo se serve</strong> con le schede Salute azienda, Multipli, Valore intrinseco e Storico. Clicca il nome di qualsiasi indicatore per sapere cos&apos;è e da dove deriva.</p>
+            <p><strong>4. Le ipotesi</strong> servono solo per la stima del valore: puoi lasciarle di base per un primo controllo.</p>
+            <p>Quello che manca resta N/D, mai stimato. Il risultato è una stima, non un consiglio di acquisto.</p>
           </InfoBox>
         </div>
         {salvati.length > 0 && (
@@ -250,13 +255,21 @@ export default function ValutazionePage() {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div className="min-w-0 flex-1">
                 <h1 className="num-display text-xl font-semibold text-gray-900 truncate">{titolo.nome ?? titolo.ticker} <span className="font-mono text-base text-gray-400">{titolo.ticker}</span></h1>
-                <p className="text-[12px] text-gray-500">{notaSettore}</p>
+                <p className="text-[12px] text-gray-500">{settoreDef?.nota}</p>
               </div>
-              <label className="text-[12px] text-gray-500 flex flex-col gap-0.5">Modello di valutazione
-                <select className="input !py-1.5 !w-auto" value={titolo.settore} onChange={e => cambiaSettore(e.target.value as Settore)}>
-                  {SETTORI.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-                </select>
-              </label>
+              <div className="flex items-end gap-1.5">
+                <label className="text-[12px] text-gray-500 flex flex-col gap-0.5">Tipo di azienda (modello)
+                  <select className="input !py-1.5 !w-auto" value={titolo.settore} onChange={e => cambiaSettore(e.target.value as Settore)}>
+                    {SETTORI.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}
+                  </select>
+                </label>
+                <InfoBox title="Quale tipo di azienda scelgo?">
+                  <p>Il tipo decide <strong>come si calcola il valore</strong>: una banca non si valuta come un&apos;azienda tecnologica. Scegli in base a <strong>da dove arrivano i guadagni</strong>:</p>
+                  {SETTORI.map(x => <p key={x.value}><strong>{x.label}</strong>: {x.scegli} <em>Es.: {x.esempi}.</em></p>)}
+                  <p><strong>Berkshire Hathaway (BRK-B)</strong>: scegli <strong>Holding / Conglomerato</strong>. Possiede assicurazioni, industrie e partecipazioni quotate, quindi si guarda soprattutto il patrimonio (P/B). Bastano patrimonio e azioni; il NAV è facoltativo. È un controllo approssimativo, non una valutazione precisa.</p>
+                  <p>Se cambi tipo, gli scenari tornano ai valori base del nuovo tipo; i dati di bilancio restano.</p>
+                </InfoBox>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button onClick={() => setScheda(true)} className="btn-secondary">Scheda dati</button>
                 <button onClick={() => setIpotesiAperte(true)} className="btn-secondary">Ipotesi</button>
@@ -269,29 +282,29 @@ export default function ValutazionePage() {
             <FonteStrip mercato={calc.merc} periodo={calc.p} ip={calc.ip} onScheda={() => setScheda(true)} />
           </section>
 
-          <FasciaKpi misure={calc.misure} intr={calc.intr} esito={calc.esito} mercato={calc.merc} />
-
           <div className="flex items-center gap-2">
             <LiquidTabs
-              className="flex-1 min-w-0 sm:max-w-xl [&_button]:text-center [&_button>span]:justify-center [&_button_span]:text-[13px]"
+              className="flex-1 min-w-0 sm:max-w-3xl [&_button]:text-center [&_button>span]:justify-center [&_button_span]:text-[13px]"
               value={tab} onChange={k => setTab(k as Tab)}
               items={[
-                { key: 'valutazione', label: 'Valutazione' }, { key: 'qualita', label: 'Qualità' },
+                { key: 'sintesi', label: 'Sintesi' }, { key: 'qualita', label: 'Salute azienda' }, { key: 'valutazione', label: 'Multipli' },
                 { key: 'intrinseco', label: 'Valore intrinseco' }, { key: 'storico', label: 'Storico' },
               ]}
             />
-            <InfoBox title="Le quattro viste">
-              <p><strong>Valutazione</strong>: quanto costa il titolo (multipli).</p>
-              <p><strong>Qualità</strong>: quanto è solida e redditizia l&apos;azienda, a prescindere dal prezzo.</p>
-              <p><strong>Valore intrinseco</strong>: DCF e multipli in tre scenari, con margine di sicurezza.</p>
-              <p><strong>Storico</strong>: andamento dei KPI e della stima nel tempo.</p>
+            <InfoBox title="Le cinque schede">
+              <p><strong>Sintesi</strong>: il verdetto in una pagina, con il perché.</p>
+              <p><strong>Salute azienda</strong>: quanto è solida e redditizia, a prescindere dal prezzo.</p>
+              <p><strong>Multipli</strong>: quanto costa il titolo rispetto a utili, patrimonio e cassa.</p>
+              <p><strong>Valore intrinseco</strong>: i metodi e i tre scenari che portano al valore stimato.</p>
+              <p><strong>Storico</strong>: come sono cambiati i numeri negli anni e le tue stime nel tempo.</p>
             </InfoBox>
           </div>
 
           <LiquidPanel k={tab}>
+            {tab === 'sintesi' && <TabSintesi salute={calc.salute} esito={calc.esito} intr={calc.intr} misure={calc.misure} qual={calc.qual} mercato={calc.merc} passi={calc.passi} ipMod={calc.ipMod} onVai={k => setTab(k as Tab)} onIpotesi={() => setIpotesiAperte(true)} onScheda={() => setScheda(true)} />}
             {tab === 'valutazione' && <TabValutazione misure={calc.misure} onScheda={() => setScheda(true)} />}
             {tab === 'qualita' && <TabQualita q={calc.qual} settore={titolo.settore} onScheda={() => setScheda(true)} />}
-            {tab === 'intrinseco' && <TabIntrinseco intr={calc.intr} esito={calc.esito} ip={calc.ip} mercato={calc.merc} onIpotesi={() => setIpotesiAperte(true)} />}
+            {tab === 'intrinseco' && <TabIntrinseco intr={calc.intr} esito={calc.esito} mercato={calc.merc} onIpotesi={() => setIpotesiAperte(true)} />}
             {tab === 'storico' && <TabStorico serie={serieStorica(titolo.periodi)} snapshots={snapshots} valuta={calc.merc.valuta} onSalva={salvaSnapshot} salvando={salvandoSnap} />}
           </LiquidPanel>
 
@@ -314,5 +327,6 @@ export default function ValutazionePage() {
         )}
       </Drawer>
     </div>
+    </SpiegaProvider>
   )
 }

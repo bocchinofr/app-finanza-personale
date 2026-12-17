@@ -14,7 +14,7 @@ import {
 import { IpotesiPannello, SchedaDati } from '@/components/valutazione/ValutazioneInput'
 import {
   Esito, Ipotesi, Periodo, ScenId, Settore, SETTORI, Soglie,
-  calcolaEsito, calcolaIntrinseco, calcolaQualita, calcolaValutazione, defaultIpotesi, defaultSoglie, giudizioSalute, ipotesiModificate, passiVerdetto, periodoRif, serieStorica,
+  calcolaEsito, calcolaIntrinseco, calcolaQualita, calcolaValutazione, defaultIpotesi, defaultSoglie, giudizioSalute, ipotesiModificate, passiVerdetto, periodoRif, sensibilita, serieStorica,
 } from '@/lib/valutazione'
 
 interface Titolo {
@@ -177,8 +177,15 @@ export default function ValutazionePage() {
       esito = { mos: { prud: null, cent: null, ott: null }, segnale: 'nd', titolo: 'Valute diverse', motivazione: [`Bilancio in ${p!.valuta} e prezzo in ${merc.valuta}: imposta il cambio in Ipotesi per confrontarli. Nessun segnale viene dedotto.`] }
     }
     const salute = giudizioSalute(qual)
-    const passi = passiVerdetto(titolo.settore, intr, esito, valuteDiverse ? null : prezzo, merc.valuta, ip, titolo.soglie, qual.mancanti.length)
-    return { p, merc, ip, misure, qual, intr, esito, salute, passi, ipMod: ipotesiModificate(titolo.settore, ip) }
+    const prezzoOk = valuteDiverse ? null : prezzo
+    const sens = sensibilita(titolo.settore, p, ip, prezzoOk, titolo.soglie, qual.mancanti.length)
+    const passi = passiVerdetto(titolo.settore, intr, esito, prezzoOk, merc.valuta, ip, titolo.soglie, qual.mancanti.length, sens.frase)
+    // effetto delle regolazioni: stima con le ipotesi di base contro la stima attuale
+    const ipBase = { ...defaultIpotesi(titolo.settore), cambio: ip.cambio, anni: ip.anni, pesoDcf: ip.pesoDcf }
+    const iBase = calcolaIntrinseco(titolo.settore, p, ipBase)
+    const eBase = calcolaEsito(iBase.vi, prezzoOk, titolo.soglie, iBase.usati.cent.length, qual.mancanti.length)
+    const effetto = { viBase: iBase.vi.cent, viOra: intr.vi.cent, titoloBase: eBase.titolo, titoloOra: esito.titolo }
+    return { p, merc, ip, misure, qual, intr, esito, salute, passi, sens, effetto, ipMod: ipotesiModificate(titolo.settore, ip) }
   }, [titolo, mercato])
 
   async function salvaSnapshot() {
@@ -304,7 +311,7 @@ export default function ValutazionePage() {
             {tab === 'sintesi' && <TabSintesi salute={calc.salute} esito={calc.esito} intr={calc.intr} misure={calc.misure} qual={calc.qual} mercato={calc.merc} passi={calc.passi} ipMod={calc.ipMod} onVai={k => setTab(k as Tab)} onIpotesi={() => setIpotesiAperte(true)} onScheda={() => setScheda(true)} />}
             {tab === 'valutazione' && <TabValutazione misure={calc.misure} onScheda={() => setScheda(true)} />}
             {tab === 'qualita' && <TabQualita q={calc.qual} settore={titolo.settore} onScheda={() => setScheda(true)} />}
-            {tab === 'intrinseco' && <TabIntrinseco intr={calc.intr} esito={calc.esito} mercato={calc.merc} onIpotesi={() => setIpotesiAperte(true)} />}
+            {tab === 'intrinseco' && <TabIntrinseco intr={calc.intr} esito={calc.esito} mercato={calc.merc} sens={calc.sens} onIpotesi={() => setIpotesiAperte(true)} />}
             {tab === 'storico' && <TabStorico serie={serieStorica(titolo.periodi)} snapshots={snapshots} valuta={calc.merc.valuta} onSalva={salvaSnapshot} salvando={salvandoSnap} />}
           </LiquidPanel>
 
@@ -315,13 +322,13 @@ export default function ValutazionePage() {
       <Drawer open={scheda} onClose={() => setScheda(false)} title="Scheda dati" subtitle={titolo ? `${titolo.ticker} · importi in milioni` : undefined} size="xl" closeOnBlankClick={false}>
         {titolo && <SchedaDati periodi={titolo.periodi} settore={titolo.settore} onChange={p => modifica({ periodi: p })} onImportaSec={importaSec} importando={importando} avvisi={avvisiSec} />}
       </Drawer>
-      <Drawer open={ipotesiAperte} onClose={() => setIpotesiAperte(false)} title="Ipotesi di valutazione" subtitle={titolo?.ticker} closeOnBlankClick={false}>
+      <Drawer open={ipotesiAperte} onClose={() => setIpotesiAperte(false)} title="Ipotesi sul futuro"  subtitle={titolo?.ticker} closeOnBlankClick={false}>
         {titolo && calc && (
           <IpotesiPannello
             ip={titolo.ipotesi} soglie={titolo.soglie} settore={titolo.settore} prezzoManuale={titolo.prezzo_manuale}
             valutaPrezzo={calc.merc.valuta} valutaBilancio={calc.p?.valuta ?? ''}
             qualitaKeys={[...calc.qual.redditivita, ...calc.qual.crescita, ...calc.qual.solidita, ...calc.qual.cassa].filter(i => i.verde != null && i.key !== 'fcf').map(i => ({ key: i.key, label: i.label.replace(/, CAGR.*/, ', CAGR') }))}
-            cagrRicavi={calc.qual.crescita.find(i => i.key === 'crRicavi')?.valore ?? null}
+            cagrRicavi={calc.qual.crescita.find(i => i.key === 'crRicavi')?.valore ?? null} effetto={calc.effetto}
             onIp={i => modifica({ ipotesi: i })} onSoglie={s => modifica({ soglie: s })} onPrezzo={p => modifica({ prezzo_manuale: p })}
           />
         )}

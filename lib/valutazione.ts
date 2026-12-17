@@ -85,7 +85,11 @@ export interface Scen {
   g1: number; wacc: number; gT: number; ke: number
   peT: number; evEbitdaT: number; pFcfT: number; pTbvT: number; pbT: number; pAffoT: number; scontoNav: number
 }
+// Ritocchi rapidi: spostano insieme i tre scenari senza toccare i parametri tecnici
+export interface Ritocchi { crescita: number; rendimento: number; multipli: number; sconto: number }
+export const RITOCCHI_ZERO: Ritocchi = { crescita: 0, rendimento: 0, multipli: 0, sconto: 0 }
 export interface Ipotesi {
+  ritocchi?: Ritocchi
   anni: number; aliquota: number; cambio: number
   fcfBase: number | null; epsForward: number | null; roteSost: number | null
   pesoDcf: number
@@ -360,7 +364,25 @@ export function dcfPerAzione(fcf0: number, g1: number, wacc: number, gT: number,
 
 const giust = (ritorno: number, g: number, ke: number): number | null => (ke <= g ? null : (ritorno - g) / (ke - g))
 
-export function calcolaIntrinseco(settore: Settore, p: Periodo | null, ip: Ipotesi): Intrinseco {
+// Applica i ritocchi (crescita e rendimento in punti, multipli in %, sconto in punti) a tutti gli scenari
+export function conRitocchi(s: Settore, ip: Ipotesi, extra?: Partial<Ritocchi>): Ipotesi {
+  const r: Ritocchi = { ...RITOCCHI_ZERO, ...(ip.ritocchi ?? {}) }
+  ;(Object.keys(extra ?? {}) as (keyof Ritocchi)[]).forEach(k => { r[k] += extra![k] ?? 0 })
+  const scen = {} as Record<ScenId, Scen>
+  ;(['prud', 'cent', 'ott'] as ScenId[]).forEach(id => {
+    const o = { ...ip.scen[id] }
+    if (s === 'industriale') { o.g1 += r.crescita; o.wacc = Math.max(1, o.wacc + r.rendimento) }
+    else if (s !== 'holding') { o.ke = Math.max(1, o.ke + r.rendimento); o.gT = Math.min(o.gT + r.crescita, o.ke - 0.5) }
+    if (s === 'holding' || s === 'reit') o.scontoNav = Math.min(90, Math.max(-50, o.scontoNav + r.sconto))
+    const f = Math.max(0.05, 1 + r.multipli / 100)
+    o.peT *= f; o.evEbitdaT *= f; o.pFcfT *= f; o.pTbvT *= f; o.pbT *= f; o.pAffoT *= f
+    scen[id] = o
+  })
+  return { ...ip, scen, ritocchi: undefined }
+}
+
+export function calcolaIntrinseco(settore: Settore, p: Periodo | null, ipIn: Ipotesi): Intrinseco {
+  const ip = conRitocchi(settore, ipIn)
   const fx = ip.cambio || 1
   const az = val(p, 'azioni')
   const eps = epsDi(p), dps = val(p, 'dps')
@@ -591,10 +613,12 @@ export function giudizioSalute(q: Qualita): GiudizioSalute {
 
 export function ipotesiModificate(s: Settore, ip: Ipotesi): boolean {
   const d = defaultIpotesi(s)
+  const r = ip.ritocchi
+  if (r && (r.crescita || r.rendimento || r.multipli || r.sconto)) return true
   return JSON.stringify(ip.scen) !== JSON.stringify(d.scen) || ip.fcfBase != null || ip.roteSost != null || ip.pesoDcf !== d.pesoDcf || ip.anni !== d.anni
 }
 
-export function passiVerdetto(settore: Settore, intr: Intrinseco, esito: Esito, prezzo: number | null, valuta: string, ip: Ipotesi, soglie: Soglie, mancanti: number): { titolo: string; testo: string }[] {
+export function passiVerdetto(settore: Settore, intr: Intrinseco, esito: Esito, prezzo: number | null, valuta: string, ip: Ipotesi, soglie: Soglie, mancanti: number, robustezza: string | null = null): { titolo: string; testo: string }[] {
   const n = (x: number | null) => (x == null ? 'N/D' : fmtN(x, 2))
   const usati = intr.metodi.filter(m => m.valori.cent != null)
   const passi: { titolo: string; testo: string }[] = []
@@ -622,8 +646,39 @@ export function passiVerdetto(settore: Settore, intr: Intrinseco, esito: Esito, 
   }
   const att: string[] = []
   att.push(ipotesiModificate(settore, ip) ? 'Le ipotesi sono state modificate da te.' : 'Le ipotesi sono quelle generiche di base per il settore: non sono tarate su questo titolo, quindi il verdetto è indicativo.')
+  if (robustezza) att.push(robustezza)
   if (usati.length < 2) att.push('Basata su un solo metodo: poco robusta.')
   if (mancanti > 0) att.push(`Mancano ${mancanti} dati chiave nella scheda.`)
   passi.push({ titolo: '5. Quanto fidarsi', testo: att.join(' ') })
   return passi
+}
+
+// ───────────── "E se...?": quanto è fragile la stima ─────────────
+
+export interface CellaSens { vi: number | null; mos: number | null; segnale: Segnale }
+export interface RigaSens { id: string; etichetta: string; testoGiu: string; testoSu: string; giu: CellaSens; su: CellaSens }
+export interface Sensibilita { righe: RigaSens[]; base: Segnale; cambi: number; totale: number; frase: string | null }
+
+export function sensibilita(settore: Settore, p: Periodo | null, ip: Ipotesi, prezzo: number | null, soglie: Soglie, mancanti: number): Sensibilita {
+  const cella = (extra: Partial<Ritocchi>): CellaSens => {
+    const i = calcolaIntrinseco(settore, p, conRitocchi(settore, ip, extra))
+    const e = calcolaEsito(i.vi, prezzo, soglie, i.usati.cent.length, mancanti)
+    return { vi: i.vi.cent, mos: e.mos.cent, segnale: e.segnale }
+  }
+  const base = calcolaEsito(calcolaIntrinseco(settore, p, ip).vi, prezzo, soglie, 2, mancanti).segnale
+  const righe: RigaSens[] = []
+  const add = (id: string, etichetta: string, k: keyof Ritocchi, d: number, tGiu: string, tSu: string) =>
+    righe.push({ id, etichetta, testoGiu: tGiu, testoSu: tSu, giu: cella({ [k]: -d }), su: cella({ [k]: d }) })
+  if (settore !== 'holding') {
+    add('crescita', 'Crescita attesa', 'crescita', 2, '2 punti in meno', '2 punti in più')
+    add('rendimento', 'Rendimento richiesto', 'rendimento', 1, '1 punto in meno', '1 punto in più')
+  }
+  add('multipli', 'Multipli ritenuti giusti', 'multipli', 20, '20% più bassi', '20% più alti')
+  if ((settore === 'holding' || settore === 'reit') && val(p, 'nav') != null) add('sconto', 'Sconto sul valore dei beni', 'sconto', 10, '10 punti in meno', '10 punti in più')
+  const celle = righe.flatMap(r => [r.giu, r.su]).filter(c => c.segnale !== 'nd')
+  const cambi = celle.filter(c => c.segnale !== base).length
+  const frase = base === 'nd' || celle.length === 0 ? null
+    : cambi === 0 ? 'Il verdetto resta lo stesso anche cambiando le ipotesi di poco: la stima è abbastanza robusta.'
+    : `Il verdetto cambia in ${cambi} casi su ${celle.length} spostando le ipotesi di poco: la stima è fragile, da prendere con cautela.`
+  return { righe, base, cambi, totale: celle.length, frase }
 }

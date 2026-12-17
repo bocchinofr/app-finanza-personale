@@ -11,7 +11,7 @@ import Drawer from '@/components/ui/Drawer'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import {
   CAMPI, Campo, Esito, GLOSSARIO, GiudizioSalute, Indicatore, Intrinseco, Ipotesi, Misura, Periodo, PuntoStorico, Qualita, SCENARI, Segnale, Settore,
-  fmtMisura, fmtN, fmtSegnato,
+  Sensibilita, fmtMisura, fmtN, fmtSegnato,
 } from '@/lib/valutazione'
 
 export interface Mercato { prezzo: number | null; valuta: string; aggiornato: string | null; fonte: string; manuale: boolean }
@@ -356,7 +356,7 @@ function Scala({ prud, cent, ott, prezzo }: { prud: number | null; cent: number 
   )
 }
 
-export function TabIntrinseco({ intr, esito, mercato, onIpotesi }: { intr: Intrinseco; esito: Esito; mercato: Mercato | null; onIpotesi: () => void }) {
+export function TabIntrinseco({ intr, esito, mercato, sens, onIpotesi }: { intr: Intrinseco; esito: Esito; mercato: Mercato | null; sens: Sensibilita; onIpotesi: () => void }) {
   const v = mercato?.valuta ?? ''
   const prezzo = mercato?.prezzo ?? null
   return (
@@ -406,6 +406,39 @@ export function TabIntrinseco({ intr, esito, mercato, onIpotesi }: { intr: Intri
         </table>
       </div>
       {intr.note.length > 0 && <ul className="px-4 py-3 text-[12px] text-gray-500 space-y-1 border-t border-surface-100">{intr.note.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+      {sens.righe.length > 0 && sens.base !== 'nd' && (
+        <div className="border-t border-surface-100">
+          <div className="flex items-center gap-2 px-4 pt-3">
+            <h3 className="num-display text-sm font-semibold text-gray-900 flex-1">E se le ipotesi fossero diverse?</h3>
+            <InfoBox title="A cosa serve">
+              <p>Sposta una ipotesi alla volta (le altre restano ferme) e mostra come cambiano il valore stimato centrale e il verdetto. Non devi cambiare nulla: serve a capire <strong>quanto è fragile la stima</strong>.</p>
+              <p>Se il verdetto cambia con piccoli spostamenti, la stima è incerta: fidati meno. Se resta uguale, è più solida. In grassetto i casi in cui il verdetto cambia.</p>
+            </InfoBox>
+          </div>
+          {sens.frase && <p className="px-4 pt-1 text-sm text-gray-700">{sens.frase}</p>}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[480px] mt-2">
+              <thead><tr><th className="table-th">Se cambia</th><th className="table-th">Verso il basso</th><th className="table-th">Verso l&apos;alto</th></tr></thead>
+              <tbody>
+                {sens.righe.map(r => (
+                  <tr key={r.id}>
+                    <td className="table-td font-medium text-gray-800">{r.etichetta}</td>
+                    {([['giu', r.testoGiu, r.giu], ['su', r.testoSu, r.su]] as const).map(([k, testo, c]) => {
+                      const cambia = c.segnale !== 'nd' && c.segnale !== sens.base
+                      return (
+                        <td key={k} className={`table-td ${cambia ? 'font-semibold' : ''}`}>
+                          <p className="text-[11px] text-gray-400 font-normal">{testo}</p>
+                          <p className="font-mono tabular-nums">{c.vi == null ? 'N/D' : fmtN(c.vi, 2)} <span className="font-sans text-[12px] text-gray-500">{c.segnale === 'sotto' ? 'sottovalutata' : c.segnale === 'sopra' ? 'sopravvalutata' : c.segnale === 'corretta' ? 'corretta' : ''}</span></p>
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </section>
   )
 }

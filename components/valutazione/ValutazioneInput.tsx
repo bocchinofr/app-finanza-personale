@@ -6,7 +6,7 @@ import { useState, type ClipboardEvent } from 'react'
 import InfoBox from '@/components/ui/InfoBox'
 import { IconPlus, IconTrash } from '@/components/ui/Icons'
 import {
-  CAMPI, Campo, Ipotesi, Periodo, Scen, SCENARI, Settore, Soglie, defaultIpotesi, sogliaQualita,
+  CAMPI, Campo, Ipotesi, Periodo, RITOCCHI_ZERO, Ritocchi, Scen, SCENARI, Settore, Soglie, defaultIpotesi, fmtN, sogliaQualita,
 } from '@/lib/valutazione'
 
 // "1.234,5" · "1,234.5" · "(120)" · "12%" -> numero; vuoto o non valido -> null
@@ -223,13 +223,33 @@ function Num({ value, onChange, step = 1, allowNull = false, placeholder }: {
   )
 }
 
-export function IpotesiPannello({ ip, soglie, settore, prezzoManuale, valutaPrezzo, valutaBilancio, qualitaKeys, cagrRicavi, onIp, onSoglie, onPrezzo }: {
+interface Manopola { k: keyof Ritocchi; titolo: string; domanda: string; unit: string; min: number; max: number; step: number; su: string; giu: string }
+const MANOPOLE: Manopola[] = [
+  { k: 'crescita', titolo: 'Crescita', domanda: 'Quanto cresce l\'azienda rispetto alle stime di base?', unit: 'punti', min: -4, max: 4, step: 0.5,
+    su: 'Più cresce, più vale: il valore stimato sale.', giu: 'Cresce meno: il valore stimato scende.' },
+  { k: 'rendimento', titolo: 'Rendimento che pretendi', domanda: 'Che rendimento annuo vuoi ottenere per investire qui?', unit: 'punti', min: -3, max: 3, step: 0.5,
+    su: 'Pretendi di più: sei disposto a pagare meno e il valore stimato scende.', giu: 'Ti accontenti di meno: il valore stimato sale.' },
+  { k: 'multipli', titolo: 'Prezzo "giusto" rispetto a utili e patrimonio', domanda: 'Consideri il mercato in generale caro o economico?', unit: '%', min: -30, max: 30, step: 5,
+    su: 'Multipli più alti = accetti di pagare di più per ogni euro di utile: il valore sale.', giu: 'Multipli più bassi = più cautela: il valore scende.' },
+  { k: 'sconto', titolo: 'Sconto sul valore dei beni', domanda: 'Quanto sconto pretendi sul valore di ciò che la società possiede?', unit: 'punti', min: -20, max: 20, step: 5,
+    su: 'Più sconto pretendi, più il valore stimato scende.', giu: 'Meno sconto: il valore stimato sale.' },
+]
+const APPLICA: Record<Settore, (keyof Ritocchi)[]> = {
+  industriale: ['crescita', 'rendimento', 'multipli'], banca: ['crescita', 'rendimento', 'multipli'], assicurazione: ['crescita', 'rendimento', 'multipli'],
+  holding: ['multipli', 'sconto'], reit: ['crescita', 'rendimento', 'multipli', 'sconto'],
+}
+
+export function IpotesiPannello({ ip, soglie, settore, prezzoManuale, valutaPrezzo, valutaBilancio, qualitaKeys, cagrRicavi, effetto, onIp, onSoglie, onPrezzo }: {
   ip: Ipotesi; soglie: Soglie; settore: Settore; prezzoManuale: number | null; valutaPrezzo: string; valutaBilancio: string
   qualitaKeys: { key: string; label: string }[]; cagrRicavi: number | null
+  effetto: { viBase: number | null; viOra: number | null; titoloBase: string; titoloOra: string }
   onIp: (i: Ipotesi) => void; onSoglie: (s: Soglie) => void; onPrezzo: (p: number | null) => void
 }) {
   const set = <K extends keyof Ipotesi>(k: K, v: Ipotesi[K]) => onIp({ ...ip, [k]: v })
   const setScen = (id: (typeof SCENARI)[number]['id'], k: keyof Scen, v: number) => onIp({ ...ip, scen: { ...ip.scen, [id]: { ...ip.scen[id], [k]: v } } })
+  const r: Ritocchi = { ...RITOCCHI_ZERO, ...(ip.ritocchi ?? {}) }
+  const modificato = r.crescita !== 0 || r.rendimento !== 0 || r.multipli !== 0 || r.sconto !== 0
+  const segno = (n: number, u: string) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toString().replace('.', ',')} ${u}`.trim()
 
   function daStorico() {
     if (cagrRicavi == null) return
@@ -241,106 +261,151 @@ export function IpotesiPannello({ ip, soglie, settore, prezzoManuale, valutaPrez
     <div className="space-y-5">
       <div className="space-y-2">
         <div className="flex items-start gap-2">
-          <p className="text-sm text-gray-700 flex-1"><strong>A cosa servono.</strong> Le ipotesi guidano solo il <strong>valore intrinseco</strong> e quindi il verdetto &ldquo;sottovalutata / sopravvalutata&rdquo;. Non cambiano i dati di bilancio né il giudizio di salute.</p>
-          <InfoBox title="Come funzionano le ipotesi">
-            <p>Per stimare quanto vale un&apos;azione bisogna immaginare il futuro: <strong>quanto crescerà</strong>, <strong>che rendimento pretendi</strong> e <strong>che multipli</strong> consideri giusti. Queste scelte sono tue e si fanno in tre scenari: prudenziale, centrale, ottimistico.</p>
-            <p>Se non le tocchi vale un set <strong>generico per il settore</strong>: il verdetto resta indicativo. Più le adatti all&apos;azienda (per esempio con la crescita storica o i multipli di aziende simili), più è affidabile.</p>
-            <p>Ogni modifica ricalcola subito la pagina. &ldquo;Ripristina valori base&rdquo; riporta tutto al set generico.</p>
+          <p className="text-sm text-gray-700 flex-1"><strong>A cosa servono.</strong> Per dire se un&apos;azione costa poco o tanto bisogna immaginare il futuro. Queste sono le tue scommesse: cambiano <strong>solo il valore stimato</strong> e quindi il verdetto &ldquo;sottovalutata / sopravvalutata&rdquo;. I dati di bilancio e la salute dell&apos;azienda non cambiano.</p>
+          <InfoBox title="Come funziona">
+            <p>Parti già da una stima di base, generica per il tipo di azienda. Qui puoi solo <strong>spostarla</strong> con tre o quattro regolazioni in parole semplici, e vedere subito quanto cambia il valore.</p>
+            <p>Non esiste un valore giusto da indovinare: se non sai, lascia tutto a zero. I tre scenari (prudenziale, centrale, ottimistico) si spostano insieme.</p>
+            <p>I parametri tecnici (WACC, P/E target, ecc.) sono in &ldquo;Avanzate&rdquo;, chiuse: non servono per un primo uso.</p>
           </InfoBox>
         </div>
-        <p className="text-[12px] text-gray-500">Puoi sempre lasciare i valori base e usare la pagina come primo controllo. Per approfondire, cambia un parametro alla volta e guarda cosa succede al valore.</p>
       </div>
 
+      <section className="rounded-lg border border-surface-200 p-3 bg-surface-50">
+        <p className="text-[11px] uppercase tracking-wide text-gray-400">Effetto sul valore stimato (scenario centrale)</p>
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-6 gap-y-1">
+          <p className="text-sm text-gray-600">Stima di base: <strong className="font-mono">{effetto.viBase == null ? 'N/D' : `${fmtN(effetto.viBase, 2)} ${valutaPrezzo}`}</strong> <span className="text-gray-400">({effetto.titoloBase})</span></p>
+          <p className="text-sm text-gray-600">Con le tue regolazioni: <strong className="font-mono text-brand-700">{effetto.viOra == null ? 'N/D' : `${fmtN(effetto.viOra, 2)} ${valutaPrezzo}`}</strong> <span className="text-gray-400">({effetto.titoloOra})</span></p>
+        </div>
+      </section>
+
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <h3 className="num-display text-sm font-semibold text-gray-900 flex-1">Regolazioni rapide</h3>
+          <button onClick={() => set('ritocchi', { ...RITOCCHI_ZERO })} disabled={!modificato} className="btn-secondary !py-1 !text-[12px]">Azzera</button>
+        </div>
+        {MANOPOLE.filter(m => APPLICA[settore].includes(m.k)).map(m => {
+          const v = r[m.k]
+          return (
+            <div key={m.k}>
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-sm font-medium text-gray-800">{m.titolo}</p>
+                <p className="font-mono tabular-nums text-sm text-brand-700">{v === 0 ? 'di base' : segno(v, m.unit)}</p>
+              </div>
+              <p className="text-[12px] text-gray-500">{m.domanda}</p>
+              <input type="range" min={m.min} max={m.max} step={m.step} value={v} aria-label={m.titolo}
+                onChange={e => set('ritocchi', { ...r, [m.k]: Number(e.target.value) })} className="w-full accent-brand-600 mt-1" />
+              <div className="flex justify-between text-[11px] text-gray-400">
+                <span>{segno(m.min, m.unit)}</span><span>{segno(m.max, m.unit)}</span>
+              </div>
+              <p className="text-[12px] text-gray-600 mt-0.5">{v > 0 ? m.su : v < 0 ? m.giu : `Spostando a destra: ${m.su.charAt(0).toLowerCase()}${m.su.slice(1)}`}</p>
+            </div>
+          )
+        })}
+      </section>
+
       <section>
-        <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Generali</h3>
+        <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Prezzo e valuta</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-[12px] text-gray-600">Prezzo inserito a mano ({valutaPrezzo || 'valuta'})
             <Num value={prezzoManuale} onChange={onPrezzo} allowNull step={0.01} placeholder="vuoto = Yahoo" /></label>
           <label className="text-[12px] text-gray-600">Cambio: {valutaPrezzo || 'prezzo'} per 1 {valutaBilancio || 'bilancio'}
-            <Num value={ip.cambio} onChange={n => set('cambio', n ?? 1)} step={0.0001} /></label>
-          <label className="text-[12px] text-gray-600">Aliquota fiscale per il ROIC (%)
-            <Num value={ip.aliquota} onChange={n => set('aliquota', n ?? 24)} step={1} /></label>
-          <label className="text-[12px] text-gray-600">EPS atteso (per Forward P/E)
-            <Num value={ip.epsForward} onChange={n => set('epsForward', n)} allowNull step={0.01} placeholder="non inserito = N/D" /></label>
-          {settore === 'industriale' && <>
-            <label className="text-[12px] text-gray-600">Anni di proiezione DCF
-              <Num value={ip.anni} onChange={n => set('anni', Math.min(20, Math.max(3, Math.round(n ?? 10))))} step={1} /></label>
-            <label className="text-[12px] text-gray-600">FCF base normalizzato (mln)
-              <Num value={ip.fcfBase} onChange={n => set('fcfBase', n)} allowNull step={1} placeholder="vuoto = cassa operativa − capex" /></label>
-            <label className="text-[12px] text-gray-600">Peso del DCF sul valore (%) · il resto ai multipli
-              <Num value={ip.pesoDcf} onChange={n => set('pesoDcf', Math.min(100, Math.max(0, n ?? 50)))} step={5} /></label>
-          </>}
-          {(settore === 'banca' || settore === 'assicurazione') && (
-            <label className="text-[12px] text-gray-600">{settore === 'banca' ? 'ROTE sostenibile (%)' : 'ROE sostenibile (%)'}
-              <Num value={ip.roteSost} onChange={n => set('roteSost', n)} allowNull step={0.5} placeholder="vuoto = dall'ultimo periodo" /></label>
-          )}
+            <Num value={ip.cambio} onChange={n => set('cambio', n ?? 1)} step={0.0001} />
+            <span className="block text-[11px] text-gray-400 mt-0.5">Serve solo se bilancio e prezzo hanno valute diverse; altrimenti lascia 1.</span></label>
         </div>
       </section>
 
-      <section>
-        <div className="flex items-center gap-2 mb-2">
-          <h3 className="num-display text-sm font-semibold text-gray-900 flex-1">Scenari</h3>
-          {settore === 'industriale' && (
-            <button onClick={daStorico} disabled={cagrRicavi == null} className="btn-secondary !py-1 !text-[12px]" title="Imposta la crescita dei tre scenari dal CAGR storico dei ricavi">
-              Crescita da storico{cagrRicavi != null ? ` (${cagrRicavi.toFixed(1).replace('.', ',')}%)` : ''}
-            </button>
-          )}
-          <button onClick={() => onIp({ ...ip, scen: defaultIpotesi(settore).scen })} className="btn-secondary !py-1 !text-[12px]">Ripristina valori base</button>
-        </div>
-        <div className="overflow-x-auto rounded-lg border border-surface-200">
-          <table className="w-full text-sm min-w-[420px]">
-            <thead><tr><th className="table-th">Parametro</th>{SCENARI.map(s => <th key={s.id} className="table-th text-right">{s.label}</th>)}</tr></thead>
-            <tbody>
-              {PARAM[settore].map(p => (
-                <tr key={p.k}>
-                  <td className="table-td">{p.label} <span className="text-gray-400">({p.unit})</span>{HINT[p.k] && <span className="block text-[11px] text-gray-400 leading-snug">{HINT[p.k]}</span>}</td>
-                  {SCENARI.map(s => <td key={s.id} className="table-td !p-1 w-28"><Num value={ip.scen[s.id][p.k]} step={p.step} onChange={n => n != null && setScen(s.id, p.k, n)} /></td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <details className="rounded-lg border border-surface-200">
+        <summary className="px-3 py-2 cursor-pointer text-sm font-semibold text-gray-900">Avanzate (parametri tecnici e soglie)</summary>
+        <div className="p-3 space-y-5 border-t border-surface-100">
+          <p className="text-[12px] text-gray-500">Per chi conosce la finanza: modificano gli scenari uno per uno. Le regolazioni rapide si sommano a questi valori.</p>
+          <section>
+            <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Altri parametri</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-[12px] text-gray-600">Aliquota fiscale per il ROIC (%)
+                <Num value={ip.aliquota} onChange={n => set('aliquota', n ?? 24)} step={1} /></label>
+              <label className="text-[12px] text-gray-600">EPS atteso per il Forward P/E
+                <Num value={ip.epsForward} onChange={n => set('epsForward', n)} allowNull step={0.01} placeholder="non inserito = N/D" /></label>
+              {settore === 'industriale' && <>
+                <label className="text-[12px] text-gray-600">Anni di proiezione DCF
+                  <Num value={ip.anni} onChange={n => set('anni', Math.min(20, Math.max(3, Math.round(n ?? 10))))} step={1} /></label>
+                <label className="text-[12px] text-gray-600">FCF base normalizzato (mln)
+                  <Num value={ip.fcfBase} onChange={n => set('fcfBase', n)} allowNull step={1} placeholder="vuoto = cassa operativa − capex" /></label>
+                <label className="text-[12px] text-gray-600">Peso del DCF sul valore (%) · il resto ai multipli
+                  <Num value={ip.pesoDcf} onChange={n => set('pesoDcf', Math.min(100, Math.max(0, n ?? 50)))} step={5} /></label>
+              </>}
+              {(settore === 'banca' || settore === 'assicurazione') && (
+                <label className="text-[12px] text-gray-600">{settore === 'banca' ? 'ROTE sostenibile (%)' : 'ROE sostenibile (%)'}
+                  <Num value={ip.roteSost} onChange={n => set('roteSost', n)} allowNull step={0.5} placeholder="vuoto = dall'ultimo periodo" /></label>
+              )}
+            </div>
+          </section>
 
-      <section>
-        <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Soglie del segnale</h3>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-[12px] text-gray-600">Sottovalutata se margine di sicurezza ≥ (%)
-            <Num value={soglie.sotto} onChange={n => onSoglie({ ...soglie, sotto: n ?? 20 })} step={1} /></label>
-          <label className="text-[12px] text-gray-600">Sopravvalutata se margine di sicurezza ≤ (%)
-            <Num value={soglie.sopra} onChange={n => onSoglie({ ...soglie, sopra: n ?? -10 })} step={1} /></label>
-        </div>
-        <p className="text-[11px] text-gray-400 mt-1">In mezzo = correttamente valutata. Il margine usato è quello dello scenario centrale.</p>
-      </section>
-
-      {qualitaKeys.length > 0 && (
-        <section>
-          <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Soglie del semaforo di qualità</h3>
-          <div className="overflow-x-auto rounded-lg border border-surface-200">
-            <table className="w-full text-sm min-w-[420px]">
-              <thead><tr><th className="table-th">Indicatore</th><th className="table-th text-right">Verde</th><th className="table-th text-right">Ambra</th></tr></thead>
-              <tbody>
-                {qualitaKeys.map(q => {
-                  const s = sogliaQualita(q.key, soglie)
-                  if (!s) return null
-                  const cambia = (i: 0 | 1, n: number) => {
-                    const att: [number, number] = soglie.qualita[q.key] ?? [s.verde, s.ambra]
-                    const nuovo: [number, number] = i === 0 ? [n, att[1]] : [att[0], n]
-                    onSoglie({ ...soglie, qualita: { ...soglie.qualita, [q.key]: nuovo } })
-                  }
-                  return (
-                    <tr key={q.key}>
-                      <td className="table-td">{q.label} <span className="text-gray-400">({s.dir === '>=' ? 'più alto è meglio' : 'più basso è meglio'})</span></td>
-                      <td className="table-td !p-1 w-24"><Num value={s.verde} step={0.5} onChange={n => n != null && cambia(0, n)} /></td>
-                      <td className="table-td !p-1 w-24"><Num value={s.ambra} step={0.5} onChange={n => n != null && cambia(1, n)} /></td>
+          <section>
+            <div className="flex items-center gap-2 mb-2">
+              <h3 className="num-display text-sm font-semibold text-gray-900 flex-1">Scenari</h3>
+              {settore === 'industriale' && (
+                <button onClick={daStorico} disabled={cagrRicavi == null} className="btn-secondary !py-1 !text-[12px]" title="Imposta la crescita dei tre scenari dal CAGR storico dei ricavi">
+                  Crescita da storico{cagrRicavi != null ? ` (${cagrRicavi.toFixed(1).replace('.', ',')}%)` : ''}
+                </button>
+              )}
+              <button onClick={() => onIp({ ...ip, scen: defaultIpotesi(settore).scen })} className="btn-secondary !py-1 !text-[12px]">Ripristina valori base</button>
+            </div>
+            <div className="overflow-x-auto rounded-lg border border-surface-200">
+              <table className="w-full text-sm min-w-[420px]">
+                <thead><tr><th className="table-th">Parametro</th>{SCENARI.map(s => <th key={s.id} className="table-th text-right">{s.label}</th>)}</tr></thead>
+                <tbody>
+                  {PARAM[settore].map(p => (
+                    <tr key={p.k}>
+                      <td className="table-td">{p.label} <span className="text-gray-400">({p.unit})</span>{HINT[p.k] && <span className="block text-[11px] text-gray-400 leading-snug">{HINT[p.k]}</span>}</td>
+                      {SCENARI.map(s => <td key={s.id} className="table-td !p-1 w-28"><Num value={ip.scen[s.id][p.k]} step={p.step} onChange={n => n != null && setScen(s.id, p.k, n)} /></td>)}
                     </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section>
+            <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Soglie del verdetto</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-[12px] text-gray-600">Sottovalutata se il margine di sicurezza è almeno (%)
+                <Num value={soglie.sotto} onChange={n => onSoglie({ ...soglie, sotto: n ?? 20 })} step={1} /></label>
+              <label className="text-[12px] text-gray-600">Sopravvalutata se il margine di sicurezza è al massimo (%)
+                <Num value={soglie.sopra} onChange={n => onSoglie({ ...soglie, sopra: n ?? -10 })} step={1} /></label>
+            </div>
+            <p className="text-[11px] text-gray-400 mt-1">In mezzo = correttamente valutata. Il margine usato è quello dello scenario centrale.</p>
+          </section>
+
+          {qualitaKeys.length > 0 && (
+            <section>
+              <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Soglie dei semafori di salute</h3>
+              <div className="overflow-x-auto rounded-lg border border-surface-200">
+                <table className="w-full text-sm min-w-[420px]">
+                  <thead><tr><th className="table-th">Indicatore</th><th className="table-th text-right">Verde</th><th className="table-th text-right">Ambra</th></tr></thead>
+                  <tbody>
+                    {qualitaKeys.map(q => {
+                      const s = sogliaQualita(q.key, soglie)
+                      if (!s) return null
+                      const cambia = (i: 0 | 1, n: number) => {
+                        const att: [number, number] = soglie.qualita[q.key] ?? [s.verde, s.ambra]
+                        const nuovo: [number, number] = i === 0 ? [n, att[1]] : [att[0], n]
+                        onSoglie({ ...soglie, qualita: { ...soglie.qualita, [q.key]: nuovo } })
+                      }
+                      return (
+                        <tr key={q.key}>
+                          <td className="table-td">{q.label} <span className="text-gray-400">({s.dir === '>=' ? 'più alto è meglio' : 'più basso è meglio'})</span></td>
+                          <td className="table-td !p-1 w-24"><Num value={s.verde} step={0.5} onChange={n => n != null && cambia(0, n)} /></td>
+                          <td className="table-td !p-1 w-24"><Num value={s.ambra} step={0.5} onChange={n => n != null && cambia(1, n)} /></td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </div>
+      </details>
     </div>
   )
 }

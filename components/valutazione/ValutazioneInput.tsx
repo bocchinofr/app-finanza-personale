@@ -6,7 +6,7 @@ import { useState, type ClipboardEvent } from 'react'
 import InfoBox from '@/components/ui/InfoBox'
 import { IconPlus, IconTrash } from '@/components/ui/Icons'
 import {
-  CAMPI, Campo, Ipotesi, Periodo, RITOCCHI_ZERO, Ritocchi, Scen, SCENARI, Settore, Soglie, defaultIpotesi, fmtN, sogliaQualita,
+  CAMPI, Campo, Ipotesi, MULT_SETTORE, MultKey, Periodo, Settore, Soglie, StatMult, fmtN, sogliaQualita,
 } from '@/lib/valutazione'
 
 // "1.234,5" · "1,234.5" · "(120)" · "12%" -> numero; vuoto o non valido -> null
@@ -83,6 +83,7 @@ export function SchedaDati({ periodi, settore, onChange, onImportaSec, importand
         <button onClick={() => setNuovo({ anno: String(new Date().getFullYear() - 1), fine: '', ttm: false })} className="btn-secondary inline-flex items-center gap-1"><IconPlus size={14} /> Aggiungi periodo</button>
         <InfoBox title="Come si compila">
           <p>Importi in <strong>milioni</strong> della valuta di bilancio, azioni in milioni, dati per azione in valuta. Lascia vuoto ciò che non hai: resta <strong>N/D</strong> e non viene mai stimato.</p>
+          <p>La riga <strong>Capitalizzazione a fine periodo</strong> (prezzo di fine anno × azioni) serve a calcolare i multipli storici: con la SEC si compila da sola, altrimenti la inserisci tu per ogni anno (servono almeno 3 anni).</p>
           <p>Puoi <strong>incollare</strong> da Excel o da una tabella del bilancio: seleziona una cella, incolla, e le righe/colonne si distribuiscono da lì.</p>
           <p>Le celle modificate a mano hanno il bordo verde e restano tali anche se reimporti dalla SEC. Passa il mouse su una cella importata per vedere la voce di origine.</p>
         </InfoBox>
@@ -170,44 +171,7 @@ export function SchedaDati({ periodi, settore, onChange, onImportaSec, importand
   )
 }
 
-// ───────────── ipotesi ─────────────
-
-type Param = { k: keyof Scen; label: string; unit: string; step: number; hint?: string }
-const HINT: Partial<Record<keyof Scen, string>> = {
-  g1: 'Quanto cresce all\'anno la cassa libera all\'inizio; poi rallenta fino alla crescita terminale.',
-  wacc: 'Rendimento minimo che pretendi: più è alto, più il valore stimato scende.',
-  gT: 'Crescita annua per sempre dopo gli anni di proiezione (di solito 1-3%).',
-  ke: 'Rendimento che pretendi sul capitale investito: più è alto, più il valore scende.',
-  peT: 'Quanti anni di utile consideri un prezzo giusto. Usa il multiplo di aziende simili.',
-  evEbitdaT: 'Multiplo giusto tra valore dell\'azienda e margine operativo lordo.',
-  pFcfT: 'Quanti anni di cassa libera consideri un prezzo giusto.',
-  pTbvT: 'Prezzo giusto rispetto al patrimonio tangibile (1 = uguale).',
-  pbT: 'Prezzo giusto rispetto al patrimonio (1 = uguale).',
-  pAffoT: 'Quanti anni di cassa degli affitti consideri un prezzo giusto.',
-  scontoNav: 'Sconto con cui il mercato prezza di solito il valore dei beni posseduti.',
-}
-const PARAM: Record<Settore, Param[]> = {
-  industriale: [
-    { k: 'g1', label: 'Crescita FCF iniziale', unit: '%', step: 0.5 }, { k: 'wacc', label: 'Tasso di sconto (WACC)', unit: '%', step: 0.5 },
-    { k: 'gT', label: 'Crescita terminale', unit: '%', step: 0.25 }, { k: 'peT', label: 'P/E target', unit: 'x', step: 0.5 },
-    { k: 'evEbitdaT', label: 'EV/EBITDA target', unit: 'x', step: 0.5 }, { k: 'pFcfT', label: 'P/FCF target', unit: 'x', step: 0.5 },
-  ],
-  banca: [
-    { k: 'ke', label: 'Costo del capitale (Ke)', unit: '%', step: 0.5 }, { k: 'gT', label: 'Crescita sostenibile (g)', unit: '%', step: 0.25 },
-    { k: 'peT', label: 'P/E target', unit: 'x', step: 0.5 }, { k: 'pTbvT', label: 'P/TBV target', unit: 'x', step: 0.1 },
-  ],
-  assicurazione: [
-    { k: 'ke', label: 'Costo del capitale (Ke)', unit: '%', step: 0.5 }, { k: 'gT', label: 'Crescita sostenibile (g)', unit: '%', step: 0.25 },
-    { k: 'peT', label: 'P/E target', unit: 'x', step: 0.5 }, { k: 'pbT', label: 'P/B target', unit: 'x', step: 0.1 },
-  ],
-  holding: [
-    { k: 'scontoNav', label: 'Sconto sul NAV', unit: '%', step: 1 }, { k: 'pbT', label: 'P/B target', unit: 'x', step: 0.1 },
-  ],
-  reit: [
-    { k: 'pAffoT', label: 'P/AFFO target', unit: 'x', step: 0.5 }, { k: 'scontoNav', label: 'Sconto sul NAV (negativo = premio)', unit: '%', step: 1 },
-    { k: 'ke', label: 'Costo del capitale (Ke)', unit: '%', step: 0.5 }, { k: 'gT', label: 'Crescita dividendi (g)', unit: '%', step: 0.25 },
-  ],
-}
+// ───────────── impostazioni ─────────────
 
 function Num({ value, onChange, step = 1, allowNull = false, placeholder }: {
   value: number | null; onChange: (n: number | null) => void; step?: number; allowNull?: boolean; placeholder?: string
@@ -223,85 +187,25 @@ function Num({ value, onChange, step = 1, allowNull = false, placeholder }: {
   )
 }
 
-interface Manopola { k: keyof Ritocchi; titolo: string; domanda: string; unit: string; min: number; max: number; step: number; su: string; giu: string }
-const MANOPOLE: Manopola[] = [
-  { k: 'crescita', titolo: 'Crescita', domanda: 'Quanto cresce l\'azienda rispetto alle stime di base?', unit: 'punti', min: -4, max: 4, step: 0.5,
-    su: 'Più cresce, più vale: il valore stimato sale.', giu: 'Cresce meno: il valore stimato scende.' },
-  { k: 'rendimento', titolo: 'Rendimento che pretendi', domanda: 'Che rendimento annuo vuoi ottenere per investire qui?', unit: 'punti', min: -3, max: 3, step: 0.5,
-    su: 'Pretendi di più: sei disposto a pagare meno e il valore stimato scende.', giu: 'Ti accontenti di meno: il valore stimato sale.' },
-  { k: 'multipli', titolo: 'Prezzo "giusto" rispetto a utili e patrimonio', domanda: 'Consideri il mercato in generale caro o economico?', unit: '%', min: -30, max: 30, step: 5,
-    su: 'Multipli più alti = accetti di pagare di più per ogni euro di utile: il valore sale.', giu: 'Multipli più bassi = più cautela: il valore scende.' },
-  { k: 'sconto', titolo: 'Sconto sul valore dei beni', domanda: 'Quanto sconto pretendi sul valore di ciò che la società possiede?', unit: 'punti', min: -20, max: 20, step: 5,
-    su: 'Più sconto pretendi, più il valore stimato scende.', giu: 'Meno sconto: il valore stimato sale.' },
-]
-const APPLICA: Record<Settore, (keyof Ritocchi)[]> = {
-  industriale: ['crescita', 'rendimento', 'multipli'], banca: ['crescita', 'rendimento', 'multipli'], assicurazione: ['crescita', 'rendimento', 'multipli'],
-  holding: ['multipli', 'sconto'], reit: ['crescita', 'rendimento', 'multipli', 'sconto'],
-}
+const NOME_MULT: Record<MultKey, string> = { pe: 'P/E', pfcf: 'P/FCF', evebitda: 'EV/EBITDA', pb: 'P/B', ptbv: 'P/TBV', paffo: 'P/AFFO' }
 
-export function IpotesiPannello({ ip, soglie, settore, prezzoManuale, valutaPrezzo, valutaBilancio, qualitaKeys, cagrRicavi, effetto, onIp, onSoglie, onPrezzo }: {
+export function ImpostazioniPannello({ ip, soglie, settore, prezzoManuale, valutaPrezzo, valutaBilancio, qualitaKeys, stats, onIp, onSoglie, onPrezzo }: {
   ip: Ipotesi; soglie: Soglie; settore: Settore; prezzoManuale: number | null; valutaPrezzo: string; valutaBilancio: string
-  qualitaKeys: { key: string; label: string }[]; cagrRicavi: number | null
-  effetto: { viBase: number | null; viOra: number | null; titoloBase: string; titoloOra: string }
+  qualitaKeys: { key: string; label: string }[]; stats: StatMult[]
   onIp: (i: Ipotesi) => void; onSoglie: (s: Soglie) => void; onPrezzo: (p: number | null) => void
 }) {
   const set = <K extends keyof Ipotesi>(k: K, v: Ipotesi[K]) => onIp({ ...ip, [k]: v })
-  const setScen = (id: (typeof SCENARI)[number]['id'], k: keyof Scen, v: number) => onIp({ ...ip, scen: { ...ip.scen, [id]: { ...ip.scen[id], [k]: v } } })
-  const r: Ritocchi = { ...RITOCCHI_ZERO, ...(ip.ritocchi ?? {}) }
-  const modificato = r.crescita !== 0 || r.rendimento !== 0 || r.multipli !== 0 || r.sconto !== 0
-  const segno = (n: number, u: string) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toString().replace('.', ',')} ${u}`.trim()
-
-  function daStorico() {
-    if (cagrRicavi == null) return
-    const c = Math.min(15, Math.max(0, cagrRicavi))
-    onIp({ ...ip, scen: { prud: { ...ip.scen.prud, g1: +(c / 2).toFixed(1) }, cent: { ...ip.scen.cent, g1: +c.toFixed(1) }, ott: { ...ip.scen.ott, g1: +Math.min(20, c * 1.5).toFixed(1) } } })
-  }
-
   return (
     <div className="space-y-5">
-      <div className="space-y-2">
-        <div className="flex items-start gap-2">
-          <p className="text-sm text-gray-700 flex-1"><strong>A cosa servono.</strong> Per dire se un&apos;azione costa poco o tanto bisogna immaginare il futuro. Queste sono le tue scommesse: cambiano <strong>solo il valore stimato</strong> e quindi il verdetto &ldquo;sottovalutata / sopravvalutata&rdquo;. I dati di bilancio e la salute dell&apos;azienda non cambiano.</p>
-          <InfoBox title="Come funziona">
-            <p>Parti già da una stima di base, generica per il tipo di azienda. Qui puoi solo <strong>spostarla</strong> con tre o quattro regolazioni in parole semplici, e vedere subito quanto cambia il valore.</p>
-            <p>Non esiste un valore giusto da indovinare: se non sai, lascia tutto a zero. I tre scenari (prudenziale, centrale, ottimistico) si spostano insieme.</p>
-            <p>I parametri tecnici (WACC, P/E target, ecc.) sono in &ldquo;Avanzate&rdquo;, chiuse: non servono per un primo uso.</p>
-          </InfoBox>
-        </div>
+      <div className="flex items-start gap-2">
+        <p className="text-sm text-gray-700 flex-1"><strong>Nessuna previsione.</strong> La pagina valuta i numeri di oggi e li confronta con la storia dello stesso titolo. Qui non devi cambiare nulla per usarla: ci sono solo correzioni ai dati e le soglie del verdetto.</p>
+        <InfoBox title="A cosa servono le impostazioni">
+          <p><strong>Prezzo e cambio</strong>: se Yahoo non trova il prezzo lo inserisci tu; il cambio serve solo se bilancio e prezzo hanno valute diverse.</p>
+          <p><strong>EPS atteso</strong>: se la società comunica una previsione sull&apos;utile, inseriscila per vedere il Forward P/E. È un dato suo, non una stima nostra.</p>
+          <p><strong>Soglie del verdetto</strong>: decidi tu quanto sotto il livello storico deve stare il prezzo per dire &ldquo;sottovalutata&rdquo;.</p>
+          <p><strong>Avanzate</strong>: puoi sostituire la storia con un multiplo scelto da te, oppure cambiare i semafori di salute.</p>
+        </InfoBox>
       </div>
-
-      <section className="rounded-lg border border-surface-200 p-3 bg-surface-50">
-        <p className="text-[11px] uppercase tracking-wide text-gray-400">Effetto sul valore stimato (scenario centrale)</p>
-        <div className="mt-1 flex flex-wrap items-baseline gap-x-6 gap-y-1">
-          <p className="text-sm text-gray-600">Stima di base: <strong className="font-mono">{effetto.viBase == null ? 'N/D' : `${fmtN(effetto.viBase, 2)} ${valutaPrezzo}`}</strong> <span className="text-gray-400">({effetto.titoloBase})</span></p>
-          <p className="text-sm text-gray-600">Con le tue regolazioni: <strong className="font-mono text-brand-700">{effetto.viOra == null ? 'N/D' : `${fmtN(effetto.viOra, 2)} ${valutaPrezzo}`}</strong> <span className="text-gray-400">({effetto.titoloOra})</span></p>
-        </div>
-      </section>
-
-      <section className="space-y-4">
-        <div className="flex items-center gap-2">
-          <h3 className="num-display text-sm font-semibold text-gray-900 flex-1">Regolazioni rapide</h3>
-          <button onClick={() => set('ritocchi', { ...RITOCCHI_ZERO })} disabled={!modificato} className="btn-secondary !py-1 !text-[12px]">Azzera</button>
-        </div>
-        {MANOPOLE.filter(m => APPLICA[settore].includes(m.k)).map(m => {
-          const v = r[m.k]
-          return (
-            <div key={m.k}>
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="text-sm font-medium text-gray-800">{m.titolo}</p>
-                <p className="font-mono tabular-nums text-sm text-brand-700">{v === 0 ? 'di base' : segno(v, m.unit)}</p>
-              </div>
-              <p className="text-[12px] text-gray-500">{m.domanda}</p>
-              <input type="range" min={m.min} max={m.max} step={m.step} value={v} aria-label={m.titolo}
-                onChange={e => set('ritocchi', { ...r, [m.k]: Number(e.target.value) })} className="w-full accent-brand-600 mt-1" />
-              <div className="flex justify-between text-[11px] text-gray-400">
-                <span>{segno(m.min, m.unit)}</span><span>{segno(m.max, m.unit)}</span>
-              </div>
-              <p className="text-[12px] text-gray-600 mt-0.5">{v > 0 ? m.su : v < 0 ? m.giu : `Spostando a destra: ${m.su.charAt(0).toLowerCase()}${m.su.slice(1)}`}</p>
-            </div>
-          )
-        })}
-      </section>
 
       <section>
         <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Prezzo e valuta</h3>
@@ -310,72 +214,48 @@ export function IpotesiPannello({ ip, soglie, settore, prezzoManuale, valutaPrez
             <Num value={prezzoManuale} onChange={onPrezzo} allowNull step={0.01} placeholder="vuoto = Yahoo" /></label>
           <label className="text-[12px] text-gray-600">Cambio: {valutaPrezzo || 'prezzo'} per 1 {valutaBilancio || 'bilancio'}
             <Num value={ip.cambio} onChange={n => set('cambio', n ?? 1)} step={0.0001} />
-            <span className="block text-[11px] text-gray-400 mt-0.5">Serve solo se bilancio e prezzo hanno valute diverse; altrimenti lascia 1.</span></label>
+            <span className="block text-[11px] text-gray-400 mt-0.5">Solo se le valute sono diverse; altrimenti lascia 1.</span></label>
         </div>
       </section>
 
+      <section>
+        <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Dato comunicato dalla società</h3>
+        <label className="text-[12px] text-gray-600">EPS atteso (utile per azione previsto dalla società)
+          <Num value={ip.epsForward} onChange={n => set('epsForward', n)} allowNull step={0.01} placeholder="non inserito = N/D" /></label>
+      </section>
+
+      <section>
+        <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Soglie del verdetto</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-[12px] text-gray-600">Sottovalutata se il prezzo è sotto il livello storico di almeno (%)
+            <Num value={soglie.sotto} onChange={n => onSoglie({ ...soglie, sotto: n ?? 20 })} step={1} /></label>
+          <label className="text-[12px] text-gray-600">Sopravvalutata se il prezzo è sopra il livello storico di almeno (%)
+            <Num value={-soglie.sopra} onChange={n => onSoglie({ ...soglie, sopra: -(n ?? 10) })} step={1} /></label>
+        </div>
+        <p className="text-[11px] text-gray-400 mt-1">In mezzo = correttamente valutata. Il livello storico è il prezzo ai multipli storici mediani. Esempio: con 20%, il prezzo deve costare il 20% in meno di quel livello.</p>
+      </section>
+
       <details className="rounded-lg border border-surface-200">
-        <summary className="px-3 py-2 cursor-pointer text-sm font-semibold text-gray-900">Avanzate (parametri tecnici e soglie)</summary>
+        <summary className="px-3 py-2 cursor-pointer text-sm font-semibold text-gray-900">Avanzate</summary>
         <div className="p-3 space-y-5 border-t border-surface-100">
-          <p className="text-[12px] text-gray-500">Per chi conosce la finanza: modificano gli scenari uno per uno. Le regolazioni rapide si sommano a questi valori.</p>
           <section>
-            <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Altri parametri</h3>
+            <h3 className="num-display text-sm font-semibold text-gray-900 mb-1">Multipli di riferimento tuoi (facoltativi)</h3>
+            <p className="text-[12px] text-gray-500 mb-2">Se compili un valore, sostituisce la storia del titolo (utile se mancano gli anni o se conosci un riferimento migliore, per esempio la mediana di aziende simili). Vuoto = si usa la storia.</p>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-[12px] text-gray-600">Aliquota fiscale per il ROIC (%)
-                <Num value={ip.aliquota} onChange={n => set('aliquota', n ?? 24)} step={1} /></label>
-              <label className="text-[12px] text-gray-600">EPS atteso per il Forward P/E
-                <Num value={ip.epsForward} onChange={n => set('epsForward', n)} allowNull step={0.01} placeholder="non inserito = N/D" /></label>
-              {settore === 'industriale' && <>
-                <label className="text-[12px] text-gray-600">Anni di proiezione DCF
-                  <Num value={ip.anni} onChange={n => set('anni', Math.min(20, Math.max(3, Math.round(n ?? 10))))} step={1} /></label>
-                <label className="text-[12px] text-gray-600">FCF base normalizzato (mln)
-                  <Num value={ip.fcfBase} onChange={n => set('fcfBase', n)} allowNull step={1} placeholder="vuoto = cassa operativa − capex" /></label>
-                <label className="text-[12px] text-gray-600">Peso del DCF sul valore (%) · il resto ai multipli
-                  <Num value={ip.pesoDcf} onChange={n => set('pesoDcf', Math.min(100, Math.max(0, n ?? 50)))} step={5} /></label>
-              </>}
-              {(settore === 'banca' || settore === 'assicurazione') && (
-                <label className="text-[12px] text-gray-600">{settore === 'banca' ? 'ROTE sostenibile (%)' : 'ROE sostenibile (%)'}
-                  <Num value={ip.roteSost} onChange={n => set('roteSost', n)} allowNull step={0.5} placeholder="vuoto = dall'ultimo periodo" /></label>
-              )}
+              {MULT_SETTORE[settore].map(k => {
+                const st = stats.find(x => x.key === k)
+                return (
+                  <label key={k} className="text-[12px] text-gray-600">{NOME_MULT[k]} di riferimento
+                    <Num value={ip.rif[k] ?? null} onChange={n => set('rif', { ...ip.rif, [k]: n })} allowNull step={0.5}
+                      placeholder={st?.med != null ? `storia: ${fmtN(st.med, 1)}x` : 'storia insufficiente'} /></label>
+                )
+              })}
             </div>
           </section>
-
           <section>
-            <div className="flex items-center gap-2 mb-2">
-              <h3 className="num-display text-sm font-semibold text-gray-900 flex-1">Scenari</h3>
-              {settore === 'industriale' && (
-                <button onClick={daStorico} disabled={cagrRicavi == null} className="btn-secondary !py-1 !text-[12px]" title="Imposta la crescita dei tre scenari dal CAGR storico dei ricavi">
-                  Crescita da storico{cagrRicavi != null ? ` (${cagrRicavi.toFixed(1).replace('.', ',')}%)` : ''}
-                </button>
-              )}
-              <button onClick={() => onIp({ ...ip, scen: defaultIpotesi(settore).scen })} className="btn-secondary !py-1 !text-[12px]">Ripristina valori base</button>
-            </div>
-            <div className="overflow-x-auto rounded-lg border border-surface-200">
-              <table className="w-full text-sm min-w-[420px]">
-                <thead><tr><th className="table-th">Parametro</th>{SCENARI.map(s => <th key={s.id} className="table-th text-right">{s.label}</th>)}</tr></thead>
-                <tbody>
-                  {PARAM[settore].map(p => (
-                    <tr key={p.k}>
-                      <td className="table-td">{p.label} <span className="text-gray-400">({p.unit})</span>{HINT[p.k] && <span className="block text-[11px] text-gray-400 leading-snug">{HINT[p.k]}</span>}</td>
-                      {SCENARI.map(s => <td key={s.id} className="table-td !p-1 w-28"><Num value={ip.scen[s.id][p.k]} step={p.step} onChange={n => n != null && setScen(s.id, p.k, n)} /></td>)}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <label className="text-[12px] text-gray-600">Aliquota fiscale usata per il ROIC (%)
+              <Num value={ip.aliquota} onChange={n => set('aliquota', n ?? 24)} step={1} /></label>
           </section>
-
-          <section>
-            <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Soglie del verdetto</h3>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-[12px] text-gray-600">Sottovalutata se il margine di sicurezza è almeno (%)
-                <Num value={soglie.sotto} onChange={n => onSoglie({ ...soglie, sotto: n ?? 20 })} step={1} /></label>
-              <label className="text-[12px] text-gray-600">Sopravvalutata se il margine di sicurezza è al massimo (%)
-                <Num value={soglie.sopra} onChange={n => onSoglie({ ...soglie, sopra: n ?? -10 })} step={1} /></label>
-            </div>
-            <p className="text-[11px] text-gray-400 mt-1">In mezzo = correttamente valutata. Il margine usato è quello dello scenario centrale.</p>
-          </section>
-
           {qualitaKeys.length > 0 && (
             <section>
               <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Soglie dei semafori di salute</h3>

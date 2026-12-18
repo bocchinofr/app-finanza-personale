@@ -7,28 +7,28 @@
 
 export type Settore = 'industriale' | 'banca' | 'assicurazione' | 'holding' | 'reit'
 export type ScenId = 'prud' | 'cent' | 'ott'
-export const SCENARI: { id: ScenId; label: string }[] = [
-  { id: 'prud', label: 'Prudenziale' },
-  { id: 'cent', label: 'Centrale' },
-  { id: 'ott', label: 'Ottimistico' },
+export const SCENARI: { id: ScenId; label: string; corto: string }[] = [
+  { id: 'prud', label: 'Fascia bassa', corto: 'bassa' },
+  { id: 'cent', label: 'Mediana', corto: 'mediana' },
+  { id: 'ott', label: 'Fascia alta', corto: 'alta' },
 ]
 
 export const SETTORI: { value: Settore; label: string; nota: string; scegli: string; esempi: string }[] = [
-  { value: 'industriale', label: 'Industriale / Tech', nota: 'Valore stimato con DCF (flussi di cassa futuri) e multipli di utile, cassa e margine.',
+  { value: 'industriale', label: 'Industriale / Tech', nota: 'Confronto con i multipli storici di utile, cassa libera e margine operativo.',
     scegli: 'Aziende che vendono prodotti o servizi e producono cassa: tecnologia, industria, beni di consumo, farmaceutica, energia, utility.', esempi: 'Apple, Microsoft, Nestlé, Enel' },
-  { value: 'banca', label: 'Banca', nota: 'Valore stimato sul patrimonio tangibile e sulla redditività (ROTE). Debito e cassa non contano come per le altre aziende.',
+  { value: 'banca', label: 'Banca', nota: 'Confronto con i multipli storici di utile e patrimonio tangibile. Debito e cassa non contano come per le altre aziende.',
     scegli: 'Il mestiere è prestare e raccogliere denaro: contano utili, patrimonio e qualità dei crediti.', esempi: 'Intesa Sanpaolo, UniCredit, JPMorgan' },
-  { value: 'assicurazione', label: 'Assicurazione', nota: 'Valore stimato sul patrimonio, sull\'utile e sui dividendi. Niente EV/EBITDA né FCF.',
+  { value: 'assicurazione', label: 'Assicurazione', nota: 'Confronto con i multipli storici di utile e patrimonio. Niente EV/EBITDA né FCF.',
     scegli: 'Incassa premi, li investe e paga i sinistri: contano patrimonio, utile tecnico e solidità (Solvency).', esempi: 'Generali, Allianz, Unipol' },
-  { value: 'holding', label: 'Holding / Conglomerato', nota: 'Valore stimato sul valore delle cose possedute (NAV) con uno sconto, più il rapporto prezzo/patrimonio (P/B).',
+  { value: 'holding', label: 'Holding / Conglomerato', nota: 'Confronto con il multiplo storico prezzo/patrimonio (P/B); il NAV è un dato facoltativo.',
     scegli: 'Possiede quote di altre società o un mix di attività diverse e vale soprattutto per ciò che possiede.', esempi: 'Berkshire Hathaway (BRK-B), Exor, Investor AB' },
-  { value: 'reit', label: 'REIT / Immobiliare', nota: 'Valore stimato su AFFO (cassa degli affitti), NAV e dividendi. L\'utile contabile non è la misura giusta.',
+  { value: 'reit', label: 'REIT / Immobiliare', nota: 'Confronto con i multipli storici su AFFO (cassa degli affitti) e patrimonio. L\'utile contabile non è la misura giusta.',
     scegli: 'Possiede immobili e distribuisce gli affitti: Realty Income, Prologis, immobiliari quotate.', esempi: 'Realty Income, Prologis, Igd' },
 ]
 
 export type Campo =
   | 'ricavi' | 'ebit' | 'ammortamenti' | 'interessi' | 'utile_netto' | 'eps' | 'cfo' | 'capex'
-  | 'cassa' | 'debito' | 'patrimonio' | 'attivo' | 'azioni' | 'dps'
+  | 'cassa' | 'debito' | 'patrimonio' | 'attivo' | 'azioni' | 'dps' | 'cap'
   | 'tbv' | 'nav' | 'affo' | 'cet1' | 'npl' | 'cost_income' | 'combined_ratio' | 'solvency'
 
 export type TipoCampo = 'importo' | 'azioni' | 'perAzione' | 'pct' | 'ratio'
@@ -49,6 +49,7 @@ export const CAMPI: CampoDef[] = [
   { key: 'azioni', label: 'Azioni (milioni)', tipo: 'azioni', gruppo: 'Per azione' },
   { key: 'eps', label: 'EPS diluito', tipo: 'perAzione', gruppo: 'Per azione' },
   { key: 'dps', label: 'Dividendo per azione', tipo: 'perAzione', gruppo: 'Per azione' },
+  { key: 'cap', label: 'Capitalizzazione a fine periodo', tipo: 'importo', gruppo: 'Mercato', hint: 'Prezzo a fine periodo × azioni, in milioni. Serve per i multipli storici' },
   { key: 'tbv', label: 'Patrimonio tangibile (TBV)', tipo: 'importo', gruppo: 'Specifici di settore', settori: ['banca', 'assicurazione'], hint: 'Patrimonio netto meno avviamento e immateriali' },
   { key: 'cet1', label: 'CET1 ratio (%)', tipo: 'pct', gruppo: 'Specifici di settore', settori: ['banca'] },
   { key: 'npl', label: 'Crediti deteriorati / crediti (%)', tipo: 'pct', gruppo: 'Specifici di settore', settori: ['banca'] },
@@ -81,19 +82,13 @@ export interface Periodo {
   origine?: Partial<Record<Campo, string>>   // dettaglio fonte per singolo campo (es. voce XBRL e modulo)
 }
 
-export interface Scen {
-  g1: number; wacc: number; gT: number; ke: number
-  peT: number; evEbitdaT: number; pFcfT: number; pTbvT: number; pbT: number; pAffoT: number; scontoNav: number
-}
-// Ritocchi rapidi: spostano insieme i tre scenari senza toccare i parametri tecnici
-export interface Ritocchi { crescita: number; rendimento: number; multipli: number; sconto: number }
-export const RITOCCHI_ZERO: Ritocchi = { crescita: 0, rendimento: 0, multipli: 0, sconto: 0 }
+// Impostazioni: nessuna previsione sul futuro. Solo dati comunicati dalla società o riferimenti scelti da te.
+export type MultKey = 'pe' | 'pfcf' | 'evebitda' | 'pb' | 'ptbv' | 'paffo'
 export interface Ipotesi {
-  ritocchi?: Ritocchi
-  anni: number; aliquota: number; cambio: number
-  fcfBase: number | null; epsForward: number | null; roteSost: number | null
-  pesoDcf: number
-  scen: Record<ScenId, Scen>
+  aliquota: number                                  // aliquota fiscale per il ROIC (%)
+  cambio: number                                    // valuta prezzo per 1 valuta bilancio
+  epsForward: number | null                         // EPS atteso comunicato dalla società (per il Forward P/E)
+  rif: Partial<Record<MultKey, number | null>>      // multipli di riferimento scelti da te (sostituiscono la storia)
 }
 export interface Soglie {
   sotto: number   // margine di sicurezza (%) a partire dal quale è "sottovalutata"
@@ -101,32 +96,7 @@ export interface Soglie {
   qualita: Record<string, [number, number]>  // [verde, ambra] per indicatore
 }
 
-export function defaultIpotesi(s: Settore): Ipotesi {
-  const base = (o: Partial<Scen>[]): Record<ScenId, Scen> => {
-    const mk = (x: Partial<Scen>): Scen => ({ g1: 4, wacc: 9, gT: 2, ke: 10, peT: 15, evEbitdaT: 10, pFcfT: 15, pTbvT: 1.2, pbT: 1.2, pAffoT: 15, scontoNav: 20, ...x })
-    return { prud: mk(o[0]), cent: mk(o[1]), ott: mk(o[2]) }
-  }
-  const scen: Record<Settore, Record<ScenId, Scen>> = {
-    industriale: base([
-      { g1: 3, wacc: 10, gT: 1.5, peT: 12, evEbitdaT: 8, pFcfT: 12 },
-      { g1: 6, wacc: 9, gT: 2, peT: 16, evEbitdaT: 11, pFcfT: 16 },
-      { g1: 9, wacc: 8, gT: 2.5, peT: 20, evEbitdaT: 14, pFcfT: 20 },
-    ]),
-    banca: base([
-      { ke: 12, gT: 1, peT: 7, pTbvT: 0.8 }, { ke: 10.5, gT: 2, peT: 9, pTbvT: 1.0 }, { ke: 9, gT: 2.5, peT: 11, pTbvT: 1.3 },
-    ]),
-    assicurazione: base([
-      { ke: 11, gT: 1.5, peT: 9, pbT: 1.0 }, { ke: 9.5, gT: 2, peT: 11, pbT: 1.5 }, { ke: 8.5, gT: 2.5, peT: 13, pbT: 2.0 },
-    ]),
-    holding: base([
-      { scontoNav: 35, pbT: 0.7 }, { scontoNav: 25, pbT: 0.9 }, { scontoNav: 15, pbT: 1.1 },
-    ]),
-    reit: base([
-      { ke: 9, gT: 1, pAffoT: 12, scontoNav: 20 }, { ke: 8, gT: 2, pAffoT: 15, scontoNav: 10 }, { ke: 7, gT: 2.5, pAffoT: 18, scontoNav: 0 },
-    ]),
-  }
-  return { anni: 10, aliquota: 24, cambio: 1, fcfBase: null, epsForward: null, roteSost: null, pesoDcf: 50, scen: scen[s] }
-}
+export const defaultIpotesi = (): Ipotesi => ({ aliquota: 24, cambio: 1, epsForward: null, rif: {} })
 
 export const defaultSoglie = (): Soglie => ({ sotto: 20, sopra: -10, qualita: {} })
 
@@ -200,7 +170,7 @@ export function calcolaValutazione(settore: Settore, p: Periodo | null, ip: Ipot
     mk('pe', 'P/E', px != null && epsFx != null && epsFx > 0 ? px / epsFx : null, 'x', 'Prezzo ÷ EPS diluito',
       epsFx != null && epsFx <= 0 ? 'Utile negativo: P/E non significativo' : 'Servono prezzo ed EPS (o utile e azioni)'),
     mk('fpe', 'Forward P/E', ip.epsForward != null && px != null && ip.epsForward > 0 ? px / (ip.epsForward * fx) : null, 'x',
-      'Prezzo ÷ EPS atteso (inserito da te in Ipotesi)', 'Stima EPS futuro non inserita: non viene mai dedotta'),
+      'Prezzo ÷ EPS atteso (inserito da te nelle Impostazioni)', 'Stima EPS futuro non inserita: non viene mai dedotta'),
     mk('pb', 'P/B', cap != null && patFx != null && patFx > 0 ? cap / patFx : null, 'x', 'Market cap ÷ patrimonio netto', 'Servono market cap e patrimonio netto positivo'),
   ]
   const ndEv = 'Servono market cap, debito, cassa, EBIT e ammortamenti'
@@ -344,121 +314,126 @@ export function calcolaQualita(settore: Settore, periodi: Periodo[], ip: Ipotesi
   return { redditivita: red, crescita: cre, solidita: sol, cassa, mancanti }
 }
 
-// ───────────── valore intrinseco ─────────────
+// ───────────── multipli storici e prezzo di riferimento ─────────────
 
-export interface Metodo { id: string; label: string; formula: string; valori: Record<ScenId, number | null>; motivo?: string; gruppo: 'dcf' | 'multipli' | 'altro' }
-export interface Intrinseco { metodi: Metodo[]; vi: Record<ScenId, number | null>; usati: Record<ScenId, string[]>; note: string[] }
+export const MULT_SETTORE: Record<Settore, MultKey[]> = {
+  industriale: ['pe', 'pfcf', 'evebitda'], banca: ['pe', 'ptbv'], assicurazione: ['pe', 'pb'], holding: ['pb'], reit: ['paffo', 'pb'],
+}
+const MULT_LABEL: Record<MultKey, string> = { pe: 'P/E', pfcf: 'P/FCF', evebitda: 'EV/EBITDA', pb: 'P/B', ptbv: 'P/TBV', paffo: 'P/AFFO' }
 
-export function dcfPerAzione(fcf0: number, g1: number, wacc: number, gT: number, anni: number, debitoNetto: number, azioni: number): number | null {
-  const w = wacc / 100, gt = gT / 100
-  if (!(fcf0 > 0) || !(azioni > 0) || w <= gt || anni < 1) return null
-  let f = fcf0, pv = 0
-  for (let t = 1; t <= anni; t++) {
-    const g = (g1 + (gT - g1) * (anni > 1 ? (t - 1) / (anni - 1) : 1)) / 100
-    f *= 1 + g
-    pv += f / Math.pow(1 + w, t)
-  }
-  pv += (f * (1 + gt)) / (w - gt) / Math.pow(1 + w, anni)
-  return (pv - debitoNetto) / azioni
+export interface StatMult { key: MultKey; serie: { anno: string; v: number }[]; n: number; p25: number | null; med: number | null; p75: number | null; min: number | null; max: number | null }
+
+const percentile = (xs: number[], q: number): number => {
+  const a = [...xs].sort((x, y) => x - y)
+  const pos = (a.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos)
+  return a[lo] + (a[hi] - a[lo]) * (pos - lo)
 }
 
-const giust = (ritorno: number, g: number, ke: number): number | null => (ke <= g ? null : (ritorno - g) / (ke - g))
+// Multiplo di un bilancio annuale, calcolato sulla capitalizzazione a fine anno (split-invariante: nessun dato per azione)
+export function multiploPeriodo(k: MultKey, p: Periodo, fx: number): number | null {
+  const cap = val(p, 'cap')
+  if (cap == null || cap <= 0) return null
+  const pos = (x: number | null) => (x != null && x > 0 ? x * fx : null)
+  const r = (d: number | null) => (d == null ? null : cap / d)
+  if (k === 'pe') return r(pos(val(p, 'utile_netto')))
+  if (k === 'pfcf') return r(pos(fcfDi(p)))
+  if (k === 'pb') return r(pos(val(p, 'patrimonio')))
+  if (k === 'ptbv') return r(pos(val(p, 'tbv')))
+  if (k === 'paffo') return r(pos(val(p, 'affo')))
+  const dn = debitoNettoDi(p), eb = pos(ebitdaDi(p))
+  return dn == null || eb == null ? null : (cap + dn * fx) / eb
+}
 
-// Applica i ritocchi (crescita e rendimento in punti, multipli in %, sconto in punti) a tutti gli scenari
-export function conRitocchi(s: Settore, ip: Ipotesi, extra?: Partial<Ritocchi>): Ipotesi {
-  const r: Ritocchi = { ...RITOCCHI_ZERO, ...(ip.ritocchi ?? {}) }
-  ;(Object.keys(extra ?? {}) as (keyof Ritocchi)[]).forEach(k => { r[k] += extra![k] ?? 0 })
-  const scen = {} as Record<ScenId, Scen>
-  ;(['prud', 'cent', 'ott'] as ScenId[]).forEach(id => {
-    const o = { ...ip.scen[id] }
-    if (s === 'industriale') { o.g1 += r.crescita; o.wacc = Math.max(1, o.wacc + r.rendimento) }
-    else if (s !== 'holding') { o.ke = Math.max(1, o.ke + r.rendimento); o.gT = Math.min(o.gT + r.crescita, o.ke - 0.5) }
-    if (s === 'holding' || s === 'reit') o.scontoNav = Math.min(90, Math.max(-50, o.scontoNav + r.sconto))
-    const f = Math.max(0.05, 1 + r.multipli / 100)
-    o.peT *= f; o.evEbitdaT *= f; o.pFcfT *= f; o.pTbvT *= f; o.pbT *= f; o.pAffoT *= f
-    scen[id] = o
+export function multipliStorici(settore: Settore, periodi: Periodo[], ip: Ipotesi): StatMult[] {
+  const fy = periodiFY(periodi)
+  return MULT_SETTORE[settore].map(k => {
+    const serie = fy.flatMap(p => { const v = multiploPeriodo(k, p, ip.cambio || 1); return v == null ? [] : [{ anno: p.etichetta, v }] })
+    const xs = serie.map(x => x.v)
+    return {
+      key: k, serie, n: xs.length,
+      p25: xs.length >= 3 ? percentile(xs, 0.25) : null, med: xs.length >= 3 ? percentile(xs, 0.5) : null, p75: xs.length >= 3 ? percentile(xs, 0.75) : null,
+      min: xs.length ? Math.min(...xs) : null, max: xs.length ? Math.max(...xs) : null,
+    }
   })
-  return { ...ip, scen, ritocchi: undefined }
 }
 
-export function calcolaIntrinseco(settore: Settore, p: Periodo | null, ipIn: Ipotesi): Intrinseco {
-  const ip = conRitocchi(settore, ipIn)
+export interface MetodoRif {
+  id: MultKey; label: string; formula: string
+  attuale: number | null            // multiplo di oggi
+  stat: StatMult | null
+  fonte: 'storia' | 'manuale' | 'nd'
+  mult: Record<ScenId, number | null>      // multiplo usato per fascia
+  valori: Record<ScenId, number | null>    // prezzo per azione a quel multiplo
+  motivo?: string
+}
+export interface Riferimento { metodi: MetodoRif[]; vi: Record<ScenId, number | null>; usati: Record<ScenId, string[]>; note: string[] }
+
+const FORMULE: Record<MultKey, string> = {
+  pe: 'utile per azione di oggi × P/E storico', pfcf: 'cassa libera per azione di oggi × P/FCF storico',
+  evebitda: '(EBITDA di oggi × EV/EBITDA storico − debito netto) ÷ azioni', pb: 'patrimonio per azione di oggi × P/B storico',
+  ptbv: 'patrimonio tangibile per azione di oggi × P/TBV storico', paffo: 'AFFO per azione di oggi × P/AFFO storico',
+}
+
+// Prezzo "ai multipli storici": numeri di oggi × multipli che il mercato ha pagato per lo stesso titolo (fascia bassa/mediana/alta = 25°/50°/75° percentile)
+export function calcolaRiferimento(settore: Settore, p: Periodo | null, periodi: Periodo[], ip: Ipotesi, misure: Misura[]): Riferimento {
   const fx = ip.cambio || 1
   const az = val(p, 'azioni')
-  const eps = epsDi(p), dps = val(p, 'dps')
-  const utile = val(p, 'utile_netto'), pat = val(p, 'patrimonio'), tbv = val(p, 'tbv'), nav = val(p, 'nav'), affo = val(p, 'affo')
-  const dn = debitoNettoDi(p), fcfReale = fcfDi(p), fcf = ip.fcfBase ?? fcfReale, ebitda = ebitdaDi(p)
-  const metodi: Metodo[] = []
-  const note: string[] = []
-
-  const per = (f: (s: Scen) => number | null): Record<ScenId, number | null> => {
-    const r = {} as Record<ScenId, number | null>
-    SCENARI.forEach(({ id }) => { const v = f(ip.scen[id]); r[id] = v == null || !Number.isFinite(v) ? null : v * fx })
-    return r
+  const stats = multipliStorici(settore, periodi, ip)
+  const dn = debitoNettoDi(p)
+  const metrica = (k: MultKey): number | null => {
+    if (az == null || az <= 0) return null
+    const per = (x: number | null) => (x != null && x > 0 ? (x * fx) / az : null)
+    if (k === 'pe') return per(val(p, 'utile_netto'))
+    if (k === 'pfcf') return per(fcfDi(p))
+    if (k === 'pb') return per(val(p, 'patrimonio'))
+    if (k === 'ptbv') return per(val(p, 'tbv'))
+    if (k === 'paffo') return per(val(p, 'affo'))
+    return null
   }
-  const add = (m: Omit<Metodo, 'valori' | 'motivo'>, f: (s: Scen) => number | null, motivo: string) => {
-    const valori = per(f)
-    const nd = SCENARI.every(s => valori[s.id] == null)
-    metodi.push({ ...m, valori, ...(nd ? { motivo } : {}) })
-  }
-  const peMetodo = () => add({ id: 'pe', label: 'Multiplo P/E target', formula: 'EPS × P/E target', gruppo: 'multipli' },
-    s => (eps != null && eps > 0 ? eps * s.peT : null), 'EPS mancante o negativo')
-
-  if (settore === 'industriale') {
-    add({ id: 'dcf', label: 'DCF (free cash flow)', formula: `FCF base proiettato ${ip.anni} anni (crescita che converge a g terminale), attualizzato al WACC; valore terminale di Gordon; − debito netto; ÷ azioni`, gruppo: 'dcf' },
-      s => (fcf != null && dn != null && az != null ? dcfPerAzione(fcf, s.g1, s.wacc, s.gT, ip.anni, dn, az) : null),
-      fcf != null && fcf <= 0 ? 'FCF base ≤ 0: inserisci un FCF normalizzato in Ipotesi' : 'Servono cassa operativa, capex, debito, cassa e azioni')
-    peMetodo()
-    add({ id: 'evebitda', label: 'Multiplo EV/EBITDA target', formula: '(EBITDA × multiplo − debito netto) ÷ azioni', gruppo: 'multipli' },
-      s => (ebitda != null && ebitda > 0 && dn != null && az != null && az > 0 ? (ebitda * s.evEbitdaT - dn) / az : null), 'Servono EBITDA positivo, debito netto e azioni')
-    add({ id: 'pfcf', label: 'Multiplo P/FCF target', formula: 'FCF per azione × P/FCF target', gruppo: 'multipli' },
-      s => (fcf != null && fcf > 0 && az != null && az > 0 ? (fcf / az) * s.pFcfT : null), 'FCF mancante o ≤ 0')
-  } else if (settore === 'banca') {
-    const rote = ip.roteSost ?? (utile != null && tbv != null && tbv > 0 ? (utile / tbv) * 100 : null)
-    const tbvps = tbv != null && az != null && az > 0 ? tbv / az : null
-    add({ id: 'ptbv_g', label: 'P/TBV giustificato', formula: '[(ROTE − g) ÷ (Ke − g)] × TBV per azione', gruppo: 'dcf' },
-      s => { const m = rote == null ? null : giust(rote / 100, s.gT / 100, s.ke / 100); return m == null || tbvps == null ? null : m * tbvps }, 'Servono ROTE (o ROTE sostenibile in Ipotesi), TBV e azioni; Ke deve superare g')
-    peMetodo()
-    add({ id: 'ptbv', label: 'Multiplo P/TBV target', formula: 'TBV per azione × P/TBV target', gruppo: 'multipli' }, s => (tbvps != null ? tbvps * s.pTbvT : null), 'Patrimonio tangibile mancante')
-    if (ip.roteSost == null) note.push('ROTE calcolato sull\'ultimo periodo: se l\'utile è anomalo, inserisci un ROTE sostenibile in Ipotesi.')
-  } else if (settore === 'assicurazione') {
-    const roe = ip.roteSost ?? (utile != null && pat != null && pat > 0 ? (utile / pat) * 100 : null)
-    const bvps = pat != null && az != null && az > 0 ? pat / az : null
-    add({ id: 'pb_g', label: 'P/B giustificato', formula: '[(ROE − g) ÷ (Ke − g)] × patrimonio per azione', gruppo: 'dcf' },
-      s => { const m = roe == null ? null : giust(roe / 100, s.gT / 100, s.ke / 100); return m == null || bvps == null ? null : m * bvps }, 'Servono ROE, patrimonio e azioni; Ke deve superare g')
-    peMetodo()
-    add({ id: 'ddm', label: 'Dividendi attualizzati (Gordon)', formula: 'DPS × (1 + g) ÷ (Ke − g)', gruppo: 'altro' },
-      s => (dps != null && dps > 0 && s.ke > s.gT ? (dps * (1 + s.gT / 100)) / ((s.ke - s.gT) / 100) : null), 'Dividendo mancante o nullo, oppure Ke ≤ g')
-    add({ id: 'pb', label: 'Multiplo P/B target', formula: 'Patrimonio per azione × P/B target', gruppo: 'multipli' }, s => (bvps != null ? bvps * s.pbT : null), 'Patrimonio mancante')
-  } else if (settore === 'holding') {
-    add({ id: 'nav', label: 'NAV con sconto', formula: '(NAV ÷ azioni) × (1 − sconto)', gruppo: 'dcf' },
-      s => (nav != null && az != null && az > 0 ? (nav / az) * (1 - s.scontoNav / 100) : null), 'NAV mancante: inseriscilo (somma delle partecipazioni a valore di mercato, meno debito)')
-    add({ id: 'pb', label: 'Multiplo P/B target', formula: 'Patrimonio per azione × P/B target', gruppo: 'multipli' },
-      s => (pat != null && az != null && az > 0 ? (pat / az) * s.pbT : null), 'Patrimonio mancante')
-    note.push('Per una holding il NAV va costruito partecipazione per partecipazione: il dato in scheda è una tua stima o quella della società.')
-  } else {
-    add({ id: 'paffo', label: 'Multiplo P/AFFO target', formula: '(AFFO ÷ azioni) × P/AFFO target', gruppo: 'multipli' },
-      s => (affo != null && affo > 0 && az != null && az > 0 ? (affo / az) * s.pAffoT : null), 'AFFO mancante (va preso dalla relazione della società)')
-    add({ id: 'nav', label: 'NAV con sconto/premio', formula: '(NAV ÷ azioni) × (1 − sconto)', gruppo: 'dcf' },
-      s => (nav != null && az != null && az > 0 ? (nav / az) * (1 - s.scontoNav / 100) : null), 'NAV mancante')
-    add({ id: 'ddm', label: 'Dividendi attualizzati (Gordon)', formula: 'DPS × (1 + g) ÷ (Ke − g)', gruppo: 'altro' },
-      s => (dps != null && dps > 0 && s.ke > s.gT ? (dps * (1 + s.gT / 100)) / ((s.ke - s.gT) / 100) : null), 'Dividendo mancante o nullo, oppure Ke ≤ g')
-  }
-
-  // Sintesi: per l'industriale peso DCF vs media dei multipli, per gli altri media semplice dei metodi disponibili
+  const metodi: MetodoRif[] = MULT_SETTORE[settore].map(k => {
+    const stat = stats.find(x => x.key === k) ?? null
+    const man = ip.rif[k]
+    let mult: Record<ScenId, number | null> = { prud: null, cent: null, ott: null }
+    let fonte: MetodoRif['fonte'] = 'nd'
+    let motivo: string | undefined
+    if (man != null && man > 0) { mult = { prud: man * 0.8, cent: man, ott: man * 1.2 }; fonte = 'manuale' }
+    else if (stat && stat.med != null) { mult = { prud: stat.p25, cent: stat.med, ott: stat.p75 }; fonte = 'storia' }
+    else motivo = `Storia insufficiente (${stat?.n ?? 0} anni con dati, ne servono 3): aggiungi anni e capitalizzazione a fine anno nella scheda dati, oppure scegli un multiplo di riferimento nelle Impostazioni.`
+    const valori = { prud: null, cent: null, ott: null } as Record<ScenId, number | null>
+    SCENARI.forEach(({ id }) => {
+      const m = mult[id]
+      if (m == null) return
+      if (k === 'evebitda') {
+        const eb = ebitdaDi(p)
+        valori[id] = eb != null && eb > 0 && dn != null && az != null && az > 0 ? ((m * eb - dn) * fx) / az : null
+      } else { const x = metrica(k); valori[id] = x == null ? null : m * x }
+    })
+    if (fonte !== 'nd' && valori.cent == null) motivo = 'Mancano i dati di oggi per applicare il multiplo (utile, cassa libera, patrimonio o azioni).'
+    return { id: k, label: MULT_LABEL[k], formula: FORMULE[k], attuale: misure.find(m => m.key === k)?.valore ?? null, stat, fonte, mult, valori, ...(motivo ? { motivo } : {}) }
+  })
   const vi = {} as Record<ScenId, number | null>
   const usati = {} as Record<ScenId, string[]>
   SCENARI.forEach(({ id }) => {
-    const disp = metodi.filter(m => m.valori[id] != null)
-    usati[id] = disp.map(m => m.id)
-    if (disp.length === 0) { vi[id] = null; return }
-    const media = (xs: Metodo[]) => xs.reduce((a, m) => a + (m.valori[id] as number), 0) / xs.length
-    if (settore === 'industriale') {
-      const d = disp.filter(m => m.gruppo === 'dcf'), mu = disp.filter(m => m.gruppo === 'multipli')
-      vi[id] = d.length && mu.length ? (ip.pesoDcf / 100) * media(d) + (1 - ip.pesoDcf / 100) * media(mu) : media(disp)
-    } else vi[id] = media(disp)
+    const d = metodi.filter(m => m.valori[id] != null)
+    usati[id] = d.map(m => m.id)
+    vi[id] = d.length ? d.reduce((a, m) => a + (m.valori[id] as number), 0) / d.length : null
   })
+  const note: string[] = []
+  if (metodi.some(m => m.fonte === 'storia')) note.push('Fascia bassa, mediana e alta sono il 25°, 50° e 75° percentile dei multipli che il mercato ha pagato per questo titolo nei bilanci annuali disponibili.')
+  if (settore === 'holding') note.push('Per una holding il P/B è solo un controllo approssimativo: il valore dipende dalle partecipazioni possedute.')
   return { metodi, vi, usati, note }
+}
+
+// Quanti metodi concordano nel dire che il prezzo è sotto la mediana storica
+export function concordanza(r: Riferimento, prezzo: number | null): { sotto: number; tot: number; frase: string | null } {
+  const v = r.metodi.filter(m => m.valori.cent != null)
+  if (prezzo == null || v.length === 0) return { sotto: 0, tot: v.length, frase: null }
+  const sotto = v.filter(m => prezzo < (m.valori.cent as number)).length
+  const frase = v.length === 1 ? 'Un solo metodo disponibile: la stima è poco robusta.'
+    : sotto === v.length ? `Tutti i ${v.length} metodi indicano il prezzo sotto la mediana storica.`
+    : sotto === 0 ? `Tutti i ${v.length} metodi indicano il prezzo sopra la mediana storica.`
+    : `I metodi non concordano: ${sotto} su ${v.length} indicano il prezzo sotto la mediana storica. Stima incerta.`
+  return { sotto, tot: v.length, frase }
 }
 
 // ───────────── margine di sicurezza e segnale ─────────────
@@ -475,34 +450,36 @@ export function calcolaEsito(vi: Record<ScenId, number | null>, prezzo: number |
   const mos = {} as Record<ScenId, number | null>
   SCENARI.forEach(({ id }) => { const v = vi[id]; mos[id] = v != null && v > 0 && prezzo != null ? ((v - prezzo) / v) * 100 : null })
   if (mos.cent == null) {
-    return { mos, segnale: 'nd', titolo: 'Valutazione non disponibile', motivazione: ['Mancano prezzo o valore intrinseco centrale: completa i dati in scheda o le ipotesi. Nessun segnale viene dedotto.'] }
+    return { mos, segnale: 'nd', titolo: 'Valutazione non disponibile', motivazione: ['Mancano il prezzo o i multipli storici: completa la scheda dati (servono almeno 3 anni) o scegli un multiplo di riferimento nelle Impostazioni. Nessun segnale viene dedotto.'] }
   }
   const m = mos.cent
   const segnale: Segnale = m >= soglie.sotto ? 'sotto' : m <= soglie.sopra ? 'sopra' : 'corretta'
   const f = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1).replace('.', ',')}%`
   const mot: string[] = []
-  mot.push(`Margine di sicurezza centrale = (valore intrinseco − prezzo) ÷ valore intrinseco = ${f(m)}.`)
+  mot.push(`Margine di sicurezza = (prezzo ai multipli storici mediani − prezzo) ÷ prezzo ai multipli storici mediani = ${f(m)}.`)
   mot.push(segnale === 'sotto' ? `È ≥ della soglia "sottovalutata" (${f(soglie.sotto)}).`
     : segnale === 'sopra' ? `È ≤ della soglia "sopravvalutata" (${f(soglie.sopra)}).`
     : `Sta tra la soglia "sopravvalutata" (${f(soglie.sopra)}) e quella "sottovalutata" (${f(soglie.sotto)}).`)
-  if (mos.prud != null) mot.push(mos.prud > 0 ? 'Anche lo scenario prudenziale è sopra il prezzo.' : `Nello scenario prudenziale il margine è ${f(mos.prud)}.`)
-  if (mos.ott != null && mos.ott < 0) mot.push('Anche lo scenario ottimistico è sotto il prezzo.')
+  if (mos.prud != null) mot.push(mos.prud > 0 ? 'Il prezzo è sotto anche la fascia bassa della storia.' : `Rispetto alla fascia bassa della storia il margine è ${f(mos.prud)}.`)
+  if (mos.ott != null && mos.ott < 0) mot.push('Il prezzo è sopra anche la fascia alta della storia.')
   if (nMetodi < 2) mot.push('Attenzione: stima basata su un solo metodo, quindi poco robusta.')
   if (mancanti > 0) mot.push(`Attenzione: ${mancanti} dati chiave mancanti nella scheda.`)
-  mot.push('È una stima basata sulle ipotesi inserite, non un consiglio di acquisto o vendita.')
+  mot.push('"Sottovalutata" qui significa "costa meno del solito per questa azienda", non una previsione. Non è un consiglio di acquisto o vendita.')
   return { mos, segnale, titolo: segnale === 'sotto' ? 'Sottovalutata' : segnale === 'sopra' ? 'Sopravvalutata' : 'Correttamente valutata', motivazione: mot }
 }
 
 // ───────────── storico (KPI per anno) ─────────────
 
-export interface PuntoStorico { anno: string; ricavi: number | null; mop: number | null; roe: number | null; fcf: number | null; eps: number | null; dnEbitda: number | null }
-export function serieStorica(periodi: Periodo[]): PuntoStorico[] {
+export interface PuntoStorico { anno: string; ricavi: number | null; mop: number | null; roe: number | null; fcf: number | null; eps: number | null; dnEbitda: number | null; pe: number | null; pfcf: number | null; pb: number | null }
+export function serieStorica(periodi: Periodo[], ip: Ipotesi): PuntoStorico[] {
   return periodiFY(periodi).map(p => {
     const dn = debitoNettoDi(p), e = ebitdaDi(p)
     const r = (a: number | null, b: number | null) => { const d = div(a, b); return d == null ? null : d * 100 }
+    const fx = ip.cambio || 1
     return {
       anno: p.etichetta, ricavi: val(p, 'ricavi'), mop: r(val(p, 'ebit'), val(p, 'ricavi')), roe: r(val(p, 'utile_netto'), val(p, 'patrimonio')),
       fcf: fcfDi(p), eps: epsDi(p), dnEbitda: dn != null && e != null && e > 0 ? dn / e : null,
+      pe: multiploPeriodo('pe', p, fx), pfcf: multiploPeriodo('pfcf', p, fx), pb: multiploPeriodo('pb', p, fx),
     }
   })
 }
@@ -530,11 +507,21 @@ export const fmtSegnato = (n: number) => `${n >= 0 ? '+' : '−'}${fmtN(Math.abs
 
 export interface Voce { nome: string; cosa: string; come: string; lettura: string }
 export const GLOSSARIO: Record<string, Voce> = {
+  vi: { nome: 'Prezzo ai multipli storici', cosa: 'Quanto varrebbe l\'azione se il mercato la pagasse come l\'ha pagata in passato, applicando i multipli storici ai numeri di oggi.', come: 'Utile, cassa libera o patrimonio di oggi × multiplo storico del titolo (fascia bassa, mediana, alta = 25°, 50°, 75° percentile). Media dei metodi disponibili.', lettura: 'Non è il "vero valore": è un livello di riferimento. Se il prezzo è sotto, il titolo costa meno del solito per questa azienda.' },
+  mos: { nome: 'Margine di sicurezza', cosa: 'Di quanto il prezzo è sotto (o sopra) il livello storico mediano, in % di quel livello.', come: '(prezzo ai multipli storici mediani − prezzo) ÷ prezzo ai multipli storici mediani.', lettura: 'Positivo = costa meno del solito: più è alto, più sconto c\'è rispetto alla storia. Negativo = costa più del solito.' },
+  scenari: { nome: 'Fascia bassa, mediana, alta', cosa: 'Tre livelli presi dalla storia dei multipli dello stesso titolo.', come: 'Fascia bassa = 25° percentile dei multipli passati, mediana = 50°, fascia alta = 75°.', lettura: 'Se il prezzo è sotto la fascia bassa costa meno di quasi sempre in passato; sopra la fascia alta è tra i livelli più cari della sua storia.' },
+  'm:pe': { nome: 'P/E storico', cosa: 'Quanti anni di utile il mercato ha pagato in passato per questa azienda.', come: 'Capitalizzazione a fine anno ÷ utile netto, per ogni bilancio annuale. Poi 25°, 50° e 75° percentile.', lettura: 'Applicato all\'utile di oggi dà il prezzo che avrebbe se fosse valutata come in passato.' },
+  'm:pfcf': { nome: 'P/FCF storico', cosa: 'Quanti anni di cassa libera il mercato ha pagato in passato.', come: 'Capitalizzazione a fine anno ÷ (cassa operativa − investimenti).', lettura: 'Applicato alla cassa libera di oggi. Più difficile da "ritoccare" dell\'utile contabile.' },
+  'm:evebitda': { nome: 'EV/EBITDA storico', cosa: 'Quanto il mercato ha pagato in passato l\'intera azienda (azioni + debito netto) rispetto al margine operativo lordo.', come: '(Capitalizzazione + debito netto) ÷ (EBIT + ammortamenti) a fine anno.', lettura: 'Utile quando il debito è cambiato negli anni.' },
+  'm:pb': { nome: 'P/B storico', cosa: 'Quanto il mercato ha pagato in passato rispetto al patrimonio netto.', come: 'Capitalizzazione a fine anno ÷ patrimonio netto.', lettura: 'Riferimento classico per assicurazioni e holding.' },
+  'm:ptbv': { nome: 'P/TBV storico', cosa: 'Quanto il mercato ha pagato in passato rispetto al patrimonio tangibile.', come: 'Capitalizzazione a fine anno ÷ patrimonio tangibile.', lettura: 'Riferimento classico per le banche.' },
+  'm:paffo': { nome: 'P/AFFO storico', cosa: 'Quanto il mercato ha pagato in passato rispetto alla cassa degli affitti.', come: 'Capitalizzazione a fine anno ÷ AFFO.', lettura: 'Riferimento principale per i REIT; l\'AFFO va inserito dalle relazioni della società.' },
+  cap: { nome: 'Capitalizzazione a fine periodo', cosa: 'Quanto valeva in borsa l\'azienda alla chiusura di un bilancio.', come: 'Prezzo di fine anno × numero di azioni. Dalla SEC e da Yahoo in automatico; altrimenti la inserisci tu.', lettura: 'Serve a calcolare i multipli del passato senza problemi di frazionamenti azionari.' },
   // prezzo e multipli
-  prezzo: { nome: 'Prezzo', cosa: 'L\'ultima quotazione di una azione.', come: 'Da Yahoo Finance (o inserito da te in Ipotesi).', lettura: 'Da solo non dice se è caro o economico: va confrontato con il valore dell\'azienda.' },
+  prezzo: { nome: 'Prezzo', cosa: 'L\'ultima quotazione di una azione.', come: 'Da Yahoo Finance (o inserito da te nelle Impostazioni).', lettura: 'Da solo non dice se è caro o economico: va confrontato con il livello storico dell\'azienda.' },
   mktcap: { nome: 'Market cap (capitalizzazione)', cosa: 'Quanto costerebbe comprare tutta l\'azienda ai prezzi di oggi.', come: 'Prezzo × numero di azioni.', lettura: 'Serve a capire la dimensione. Le società piccole sono di solito più rischiose.' },
   pe: { nome: 'P/E (prezzo/utile)', cosa: 'Quanto paghi per ogni 1 di utile annuo dell\'azienda.', come: 'Prezzo ÷ utile per azione (EPS), dal bilancio.', lettura: 'Più basso = più economico, ma un P/E basso può nascondere problemi. Confrontalo con aziende simili e con la storia del titolo. Non ha senso se l\'utile è negativo.' },
-  fpe: { nome: 'Forward P/E', cosa: 'Come il P/E, ma sull\'utile atteso per il prossimo anno.', come: 'Prezzo ÷ EPS atteso, che inserisci tu in Ipotesi (non viene mai dedotto).', lettura: 'Se è molto più basso del P/E, ci si aspetta utili in crescita.' },
+  fpe: { nome: 'Forward P/E', cosa: 'Come il P/E, ma sull\'utile atteso per il prossimo anno.', come: 'Prezzo ÷ EPS atteso, che inserisci tu nelle Impostazioni, preso da quanto comunica la società (non viene mai dedotto).', lettura: 'Se è molto più basso del P/E, ci si aspetta utili in crescita.' },
   pb: { nome: 'P/B (prezzo/patrimonio)', cosa: 'Quanto paghi rispetto al patrimonio netto (attività meno debiti).', come: 'Market cap ÷ patrimonio netto.', lettura: 'Sotto 1 = paghi meno del valore contabile. Molto usato per banche, assicurazioni e holding; poco per aziende che valgono per i profitti futuri.' },
   evebitda: { nome: 'EV/EBITDA', cosa: 'Prezzo dell\'intera azienda (azioni + debito netto) rispetto al suo margine operativo lordo. Permette di confrontare aziende con diverso debito.', come: '(Market cap + debito − cassa) ÷ (utile operativo + ammortamenti).', lettura: 'Più basso = più economico. Valori tra 8 e 12 sono spesso considerati nella norma per aziende mature, ma dipende molto dal settore.' },
   pfcf: { nome: 'P/FCF (prezzo/cassa libera)', cosa: 'Quanto paghi per ogni 1 di cassa libera che l\'azienda genera.', come: 'Market cap ÷ (cassa operativa − investimenti).', lettura: 'Più basso = meglio. La cassa è più difficile da "ritoccare" dell\'utile contabile.' },
@@ -567,23 +554,8 @@ export const GLOSSARIO: Record<string, Voce> = {
   ricavi: { nome: 'Ricavi', cosa: 'Quanto l\'azienda vende in un anno.', come: 'Dal conto economico.', lettura: 'Crescita costante = domanda sana.' },
   eps: { nome: 'EPS (utile per azione)', cosa: 'Utile dell\'anno diviso il numero di azioni.', come: 'Utile netto diluito ÷ azioni.', lettura: 'Se cresce, ogni azione vale di più. Calcolo diluito = considera anche le azioni che potrebbero essere create.' },
   // valore intrinseco
-  vi: { nome: 'Valore intrinseco', cosa: 'Il prezzo "giusto" stimato dell\'azione, in base ai fondamentali e alle tue ipotesi.', come: 'Media dei metodi disponibili (per le industriali: DCF con il peso scelto + media dei multipli).', lettura: 'È una stima, non un fatto: cambia se cambiano le ipotesi. Se il prezzo è sotto il valore c\'è margine di sicurezza.' },
-  mos: { nome: 'Margine di sicurezza', cosa: 'Di quanto il prezzo è sotto (o sopra) il valore stimato, in % del valore.', come: '(valore intrinseco − prezzo) ÷ valore intrinseco.', lettura: 'Positivo = prezzo sotto il valore: più è alto, più errore di stima puoi permetterti. Negativo = prezzo sopra il valore.' },
-  scenari: { nome: 'Tre scenari', cosa: 'Lo stesso calcolo con ipotesi pessimistiche, medie e ottimistiche.', come: 'Ogni scenario ha propri valori di crescita, sconto e multipli (in Ipotesi).', lettura: 'Se anche il prudenziale supera il prezzo il titolo è molto conveniente; se anche l\'ottimistico è sotto il prezzo è caro.' },
-  'm:dcf': { nome: 'DCF (flussi di cassa attualizzati)', cosa: 'Stima quanto valgono oggi tutti i flussi di cassa che l\'azienda produrrà in futuro.', come: 'Parte dal FCF attuale, lo fa crescere per alcuni anni (la crescita rallenta fino a quella "terminale"), poi sconta tutto al tasso richiesto (WACC), toglie il debito netto e divide per le azioni.', lettura: 'È il metodo più sensibile alle ipotesi: piccole variazioni di crescita o tasso cambiano molto il risultato.' },
-  'm:pe': { nome: 'Multiplo P/E target', cosa: 'Valore = utile per azione × P/E che consideri giusto per questa azienda.', come: 'EPS × P/E target (Ipotesi).', lettura: 'Semplice, ma dipende dal multiplo che scegli: usa quello di aziende simili.' },
-  'm:evebitda': { nome: 'Multiplo EV/EBITDA target', cosa: 'Valore dell\'azienda = margine operativo lordo × multiplo giusto, poi tolto il debito.', come: '(EBITDA × multiplo − debito netto) ÷ azioni.', lettura: 'Utile per confrontare aziende con debiti diversi.' },
-  'm:pfcf': { nome: 'Multiplo P/FCF target', cosa: 'Valore = cassa libera per azione × multiplo giusto.', come: 'FCF per azione × P/FCF target.', lettura: 'Il multiplo che sottende il valore della cassa generata.' },
-  'm:ptbv_g': { nome: 'P/TBV giustificato', cosa: 'Quanto dovrebbe valere una banca in base a quanto rende rispetto a ciò che costa il suo capitale.', come: '[(ROTE − g) ÷ (Ke − g)] × patrimonio tangibile per azione.', lettura: 'Una banca che rende più del costo del capitale merita di valere più del suo patrimonio.' },
-  'm:ptbv': { nome: 'Multiplo P/TBV target', cosa: 'Valore = patrimonio tangibile per azione × multiplo giusto.', come: 'TBV per azione × P/TBV target.', lettura: 'Controllo semplice sul patrimonio concreto.' },
-  'm:pb_g': { nome: 'P/B giustificato', cosa: 'Quanto dovrebbe valere in base a quanto rende il patrimonio rispetto al costo del capitale.', come: '[(ROE − g) ÷ (Ke − g)] × patrimonio per azione.', lettura: 'Chi rende più del costo del capitale merita di valere più del patrimonio.' },
-  'm:pb': { nome: 'Multiplo P/B target', cosa: 'Valore = patrimonio per azione × multiplo giusto.', come: 'Patrimonio per azione × P/B target.', lettura: 'Controllo semplice, usato per holding, banche e assicurazioni.' },
-  'm:ddm': { nome: 'Dividendi attualizzati', cosa: 'Valore = dividendi futuri, che crescono nel tempo, scontati a oggi.', come: 'Dividendo × (1 + g) ÷ (Ke − g).', lettura: 'Adatto solo a società che pagano dividendi stabili.' },
-  'm:nav': { nome: 'NAV con sconto', cosa: 'Valore netto di ciò che la società possiede, diminuito dello sconto con cui di solito il mercato la prezza.', come: '(NAV ÷ azioni) × (1 − sconto).', lettura: 'Il NAV lo stimi tu o lo prendi dalla società: è la parte più delicata.' },
-  'm:paffo': { nome: 'Multiplo P/AFFO target', cosa: 'Valore = cassa degli affitti per azione × multiplo giusto.', come: '(AFFO ÷ azioni) × P/AFFO target.', lettura: 'Metodo principale per i REIT.' },
   // ipotesi
-  wacc: { nome: 'Tasso di sconto (WACC)', cosa: 'Il rendimento minimo che pretendi per investire in questa azienda.', come: 'Lo decidi tu (in Ipotesi).', lettura: 'Più è alto, più il valore stimato scende. 8–10% è un intervallo comune.' },
-  salute: { nome: 'Giudizio di salute', cosa: 'Sintesi dei semafori di qualità: redditività, crescita, solidità e cassa.', come: 'Ogni indicatore vale 1 se verde, 0,5 se ambra, 0 se rosso. Si fa la media: ≥ 75% Solida, ≥ 50% Discreta, sotto 50% Debole. Servono almeno 3 indicatori valutabili.', lettura: 'È un controllo rapido con soglie visibili, non un voto assoluto. Puoi cambiare le soglie in Ipotesi.' },
+  salute: { nome: 'Giudizio di salute', cosa: 'Sintesi dei semafori di qualità: redditività, crescita, solidità e cassa.', come: 'Ogni indicatore vale 1 se verde, 0,5 se ambra, 0 se rosso. Si fa la media: ≥ 75% Solida, ≥ 50% Discreta, sotto 50% Debole. Servono almeno 3 indicatori valutabili.', lettura: 'È un controllo rapido con soglie visibili, non un voto assoluto. Puoi cambiare le soglie nelle Impostazioni.' },
 }
 
 // ───────────── giudizio di salute ─────────────
@@ -611,74 +583,31 @@ export function giudizioSalute(q: Qualita): GiudizioSalute {
 
 // ───────────── come si è arrivati al verdetto (passi in linguaggio semplice) ─────────────
 
-export function ipotesiModificate(s: Settore, ip: Ipotesi): boolean {
-  const d = defaultIpotesi(s)
-  const r = ip.ritocchi
-  if (r && (r.crescita || r.rendimento || r.multipli || r.sconto)) return true
-  return JSON.stringify(ip.scen) !== JSON.stringify(d.scen) || ip.fcfBase != null || ip.roteSost != null || ip.pesoDcf !== d.pesoDcf || ip.anni !== d.anni
-}
+export const ipotesiModificate = (ip: Ipotesi): boolean => Object.values(ip.rif).some(v => v != null)
 
-export function passiVerdetto(settore: Settore, intr: Intrinseco, esito: Esito, prezzo: number | null, valuta: string, ip: Ipotesi, soglie: Soglie, mancanti: number, robustezza: string | null = null): { titolo: string; testo: string }[] {
+export function passiVerdetto(rif: Riferimento, esito: Esito, prezzo: number | null, valuta: string, soglie: Soglie, mancanti: number, conc: string | null): { titolo: string; testo: string }[] {
   const n = (x: number | null) => (x == null ? 'N/D' : fmtN(x, 2))
-  const usati = intr.metodi.filter(m => m.valori.cent != null)
+  const usati = rif.metodi.filter(m => m.valori.cent != null)
   const passi: { titolo: string; testo: string }[] = []
   passi.push({
-    titolo: '1. Ho stimato il valore con più metodi',
-    testo: usati.length ? `Scenario centrale, per azione (${valuta}): ${usati.map(m => `${m.label} ${n(m.valori.cent)}`).join(' · ')}.` : 'Nessun metodo ha dati sufficienti: completa la scheda dati.',
+    titolo: '1. Ho guardato cosa ha pagato il mercato in passato',
+    testo: rif.metodi.length === 0 ? 'Nessun multiplo applicabile.' : rif.metodi.map(m => m.fonte === 'storia' && m.stat && m.stat.med != null
+      ? `${m.label}: tra ${fmtN(m.stat.p25 ?? 0, 1)}x e ${fmtN(m.stat.p75 ?? 0, 1)}x, mediana ${fmtN(m.stat.med, 1)}x su ${m.stat.n} anni`
+      : m.fonte === 'manuale' ? `${m.label}: multiplo scelto da te (${fmtN(m.mult.cent ?? 0, 1)}x)` : `${m.label}: storia insufficiente`).join(' · ') + '.',
   })
-  if (intr.vi.cent != null) {
-    passi.push({
-      titolo: '2. Ho riassunto i metodi in un valore intrinseco',
-      testo: (settore === 'industriale' && usati.some(m => m.gruppo === 'dcf') && usati.some(m => m.gruppo === 'multipli')
-        ? `Ho dato peso ${ip.pesoDcf}% al DCF e ${100 - ip.pesoDcf}% alla media dei multipli.` : 'Ho fatto la media dei metodi disponibili.')
-        + ` Risultato: ${n(intr.vi.cent)} (prudenziale ${n(intr.vi.prud)}, ottimistico ${n(intr.vi.ott)}).`,
-    })
-  }
-  if (esito.mos.cent != null && prezzo != null && intr.vi.cent != null) {
-    passi.push({
-      titolo: '3. Ho confrontato con il prezzo',
-      testo: `(${n(intr.vi.cent)} − ${n(prezzo)}) ÷ ${n(intr.vi.cent)} = ${fmtSegnato(esito.mos.cent)}. Positivo significa prezzo sotto il valore stimato.`,
-    })
-    passi.push({
-      titolo: '4. Ho applicato le tue soglie',
-      testo: `Sottovalutata se il margine è almeno ${fmtSegnato(soglie.sotto)}, sopravvalutata se è al massimo ${fmtSegnato(soglie.sopra)}, altrimenti correttamente valutata. Verdetto: ${esito.titolo}.`,
-    })
+  passi.push({
+    titolo: '2. L\'ho applicato ai numeri di oggi',
+    testo: usati.length ? `Prezzo per azione (${valuta}) con i multipli storici (bassa / mediana / alta): ${usati.map(m => `${m.label} ${n(m.valori.prud)} / ${n(m.valori.cent)} / ${n(m.valori.ott)}`).join(' · ')}. Poi ho fatto la media dei metodi: ${n(rif.vi.prud)} / ${n(rif.vi.cent)} / ${n(rif.vi.ott)}.` : 'Nessun metodo ha dati sufficienti.',
+  })
+  if (esito.mos.cent != null && prezzo != null && rif.vi.cent != null) {
+    passi.push({ titolo: '3. Ho confrontato con il prezzo di oggi', testo: `(${n(rif.vi.cent)} − ${n(prezzo)}) ÷ ${n(rif.vi.cent)} = ${fmtSegnato(esito.mos.cent)}. Positivo = il prezzo è sotto il livello storico mediano.` })
+    passi.push({ titolo: '4. Ho applicato le tue soglie', testo: `Sottovalutata se il margine è almeno ${fmtSegnato(soglie.sotto)}, sopravvalutata se è al massimo ${fmtSegnato(soglie.sopra)}, altrimenti correttamente valutata. Verdetto: ${esito.titolo}.` })
   }
   const att: string[] = []
-  att.push(ipotesiModificate(settore, ip) ? 'Le ipotesi sono state modificate da te.' : 'Le ipotesi sono quelle generiche di base per il settore: non sono tarate su questo titolo, quindi il verdetto è indicativo.')
-  if (robustezza) att.push(robustezza)
-  if (usati.length < 2) att.push('Basata su un solo metodo: poco robusta.')
+  if (conc) att.push(conc)
+  if (rif.metodi.some(m => m.fonte === 'manuale')) att.push('Alcuni multipli sono scelti da te, non ricavati dalla storia.')
   if (mancanti > 0) att.push(`Mancano ${mancanti} dati chiave nella scheda.`)
+  att.push('I multipli storici sono un buon riferimento solo se l\'azienda non è cambiata molto; per le aziende cicliche un multiplo basso al picco degli utili può ingannare.')
   passi.push({ titolo: '5. Quanto fidarsi', testo: att.join(' ') })
   return passi
-}
-
-// ───────────── "E se...?": quanto è fragile la stima ─────────────
-
-export interface CellaSens { vi: number | null; mos: number | null; segnale: Segnale }
-export interface RigaSens { id: string; etichetta: string; testoGiu: string; testoSu: string; giu: CellaSens; su: CellaSens }
-export interface Sensibilita { righe: RigaSens[]; base: Segnale; cambi: number; totale: number; frase: string | null }
-
-export function sensibilita(settore: Settore, p: Periodo | null, ip: Ipotesi, prezzo: number | null, soglie: Soglie, mancanti: number): Sensibilita {
-  const cella = (extra: Partial<Ritocchi>): CellaSens => {
-    const i = calcolaIntrinseco(settore, p, conRitocchi(settore, ip, extra))
-    const e = calcolaEsito(i.vi, prezzo, soglie, i.usati.cent.length, mancanti)
-    return { vi: i.vi.cent, mos: e.mos.cent, segnale: e.segnale }
-  }
-  const base = calcolaEsito(calcolaIntrinseco(settore, p, ip).vi, prezzo, soglie, 2, mancanti).segnale
-  const righe: RigaSens[] = []
-  const add = (id: string, etichetta: string, k: keyof Ritocchi, d: number, tGiu: string, tSu: string) =>
-    righe.push({ id, etichetta, testoGiu: tGiu, testoSu: tSu, giu: cella({ [k]: -d }), su: cella({ [k]: d }) })
-  if (settore !== 'holding') {
-    add('crescita', 'Crescita attesa', 'crescita', 2, '2 punti in meno', '2 punti in più')
-    add('rendimento', 'Rendimento richiesto', 'rendimento', 1, '1 punto in meno', '1 punto in più')
-  }
-  add('multipli', 'Multipli ritenuti giusti', 'multipli', 20, '20% più bassi', '20% più alti')
-  if ((settore === 'holding' || settore === 'reit') && val(p, 'nav') != null) add('sconto', 'Sconto sul valore dei beni', 'sconto', 10, '10 punti in meno', '10 punti in più')
-  const celle = righe.flatMap(r => [r.giu, r.su]).filter(c => c.segnale !== 'nd')
-  const cambi = celle.filter(c => c.segnale !== base).length
-  const frase = base === 'nd' || celle.length === 0 ? null
-    : cambi === 0 ? 'Il verdetto resta lo stesso anche cambiando le ipotesi di poco: la stima è abbastanza robusta.'
-    : `Il verdetto cambia in ${cambi} casi su ${celle.length} spostando le ipotesi di poco: la stima è fragile, da prendere con cautela.`
-  return { righe, base, cambi, totale: celle.length, frase }
 }

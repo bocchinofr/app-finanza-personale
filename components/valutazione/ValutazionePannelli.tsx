@@ -1,17 +1,18 @@
 // components/valutazione/ValutazionePannelli.tsx
-// Pannelli di sola lettura di "Analisi azioni": fonti, fascia KPI, Valutazione, Qualità, Valore intrinseco, Storico.
+// Pannelli di sola lettura di "Analisi azioni": fonti, Sintesi (schermata unica), Valutazione, Salute azienda, Storico.
 'use client'
 
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
+import KpiCard from '@/components/ui/KpiCard'
 import InfoBox from '@/components/ui/InfoBox'
 import Drawer from '@/components/ui/Drawer'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import {
-  CAMPI, Campo, Esito, GLOSSARIO, GiudizioSalute, Indicatore, Intrinseco, Ipotesi, Misura, Periodo, PuntoStorico, Qualita, SCENARI, Segnale, Settore,
-  Sensibilita, fmtMisura, fmtN, fmtSegnato,
+  CAMPI, Campo, Esito, GLOSSARIO, GiudizioSalute, Indicatore, Ipotesi, Misura, MetodoRif, Periodo, PuntoStorico, Qualita, Riferimento,
+  Segnale, Settore, fmtMisura, fmtN, fmtSegnato,
 } from '@/lib/valutazione'
 
 export interface Mercato { prezzo: number | null; valuta: string; aggiornato: string | null; fonte: string; manuale: boolean }
@@ -35,7 +36,7 @@ export function FonteStrip({ mercato, periodo, ip, onScheda }: { mercato: Mercat
           <p className="text-gray-800">
             {mercato?.prezzo != null
               ? <>{mercato.manuale ? 'Inserito a mano' : mercato.fonte} · <span className="font-mono">{mercato.valuta || '—'}</span> · {dataIt(mercato.aggiornato)}</>
-              : <span className="text-amber-700">Non disponibile: inseriscilo a mano in Ipotesi</span>}
+              : <span className="text-amber-700">Non disponibile: inseriscilo a mano nelle Impostazioni</span>}
           </p>
         </div>
         <div className="rounded-lg bg-surface-50 border border-surface-100 px-3 py-2">
@@ -50,7 +51,7 @@ export function FonteStrip({ mercato, periodo, ip, onScheda }: { mercato: Mercat
       {diverse && (
         <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
           Il bilancio è in {periodo!.valuta} e il prezzo in {mercato!.valuta}. {ip.cambio === 1
-            ? 'Imposta il cambio in Ipotesi (quanti ' + mercato!.valuta + ' per 1 ' + periodo!.valuta + '): finché è 1 non genero il segnale.'
+            ? 'Imposta il cambio nelle Impostazioni (quanti ' + mercato!.valuta + ' per 1 ' + periodo!.valuta + '): finché è 1 non genero il segnale.'
             : `Uso un cambio di ${fmtN(ip.cambio, 4)} ${mercato!.valuta} per 1 ${periodo!.valuta} (inserito da te).`}
         </div>
       )}
@@ -90,7 +91,8 @@ export function Voce({ k, valore, children, className = '' }: { k: string; valor
   )
 }
 
-// ───────────── Sintesi: la pagina semplice ─────────────
+
+// ───────────── Sintesi: una schermata ─────────────
 
 const TINTA_SEGNALE: Record<Segnale, string> = {
   sotto: 'bg-green-50 text-green-800 border-green-200',
@@ -106,149 +108,253 @@ const TINTA_SALUTE: Record<GiudizioSalute['livello'], string> = {
 function leggiScala(e: Esito): string {
   const { prud, cent, ott } = e.mos
   if (cent == null) return ''
-  if (prud != null && prud > 0) return 'Il prezzo è sotto anche il valore dello scenario prudenziale: anche con ipotesi pessimistiche il titolo vale più di quanto costa.'
-  if (cent > 0) return 'Il prezzo è sotto il valore centrale ma sopra quello prudenziale: c\'è margine, ma dipende dalle ipotesi.'
-  if (ott != null && ott > 0) return 'Il prezzo è sopra il valore centrale e sotto quello ottimistico: serve che le cose vadano bene perché il prezzo sia giustificato.'
-  return 'Il prezzo è sopra anche il valore ottimistico: secondo queste ipotesi il titolo è caro.'
+  if (prud != null && prud > 0) return 'Il prezzo è sotto anche la fascia bassa della storia: costa meno di quasi sempre in passato.'
+  if (cent > 0) return 'Il prezzo è sotto la mediana storica ma dentro la fascia normale: costa meno del solito.'
+  if (ott != null && ott > 0) return 'Il prezzo è sopra la mediana storica ma sotto la fascia alta: costa più del solito.'
+  return 'Il prezzo è sopra anche la fascia alta della storia: è tra i livelli più cari mai pagati per questa azienda.'
 }
 
-export function TabSintesi({ salute, esito, intr, misure, qual, mercato, passi, ipMod, onVai, onIpotesi, onScheda }: {
-  salute: GiudizioSalute; esito: Esito; intr: Intrinseco; misure: Misura[]; qual: Qualita; mercato: Mercato | null
-  passi: { titolo: string; testo: string }[]; ipMod: boolean; onVai: (t: string) => void; onIpotesi: () => void; onScheda: () => void
+// stato di un gruppo di indicatori: media dei semafori (verde 1, ambra 0,5, rosso 0)
+function statoGruppo(lista: Indicatore[]): 'ok' | 'warn' | 'ko' | 'nd' {
+  const v = lista.filter(i => i.stato === 'ok' || i.stato === 'warn' || i.stato === 'ko')
+  if (v.length === 0) return 'nd'
+  const m = v.reduce((a, i) => a + (i.stato === 'ok' ? 1 : i.stato === 'warn' ? 0.5 : 0), 0) / v.length
+  return m >= 0.75 ? 'ok' : m >= 0.5 ? 'warn' : 'ko'
+}
+
+export function TabSintesi({ salute, esito, rif, misure, qual, mercato, passi, conc, onVai, onImpostazioni, onScheda }: {
+  salute: GiudizioSalute; esito: Esito; rif: Riferimento; misure: Misura[]; qual: Qualita; mercato: Mercato | null
+  passi: { titolo: string; testo: string }[]; conc: string | null
+  onVai: (t: string) => void; onImpostazioni: () => void; onScheda: () => void
 }) {
+  const [aperto, setAperto] = useState<'passi' | 'numeri' | 'attenzioni' | null>(null)
   const v = mercato?.valuta ?? ''
   const prezzo = mercato?.prezzo ?? null
+  const mos = esito.mos.cent
+  const tone = mos == null ? 'neutral' : mos >= 0 ? 'positive' : 'negative'
+  const cap = misure.find(m => m.key === 'mktcap')
   const costo = misure.filter(m => ['pe', 'pb', 'evebitda', 'pfcf', 'ptbv', 'pnav', 'paffo', 'dy'].includes(m.key) && !m.nonApplicabile)
   const azienda = [...qual.redditivita, ...qual.crescita, ...qual.solidita, ...qual.cassa]
     .filter(i => ['roe', 'roic', 'rote', 'mop', 'crRicavi', 'crEps', 'dnEbitda', 'cet1', 'combined', 'solv', 'mfcf', 'payoutAffo'].includes(i.key))
+  const gruppi: [string, Indicatore[]][] = [['Redditività', qual.redditivita], ['Crescita', qual.crescita], ['Solidità', qual.solidita], ['Cassa', qual.cassa]]
   const attenzioni: string[] = []
   if (qual.mancanti.length > 0) attenzioni.push(`Mancano ${qual.mancanti.length} dati chiave: i giudizi sono meno affidabili.`)
-  if (intr.usati.cent.length === 1) attenzioni.push('Il valore intrinseco si basa su un solo metodo.')
-  if (!ipMod) attenzioni.push('Le ipotesi sono quelle generiche del settore, non tarate su questo titolo.')
+  if (conc) attenzioni.push(conc)
+  if (rif.metodi.some(m => m.fonte === 'manuale')) attenzioni.push('Alcuni multipli sono scelti da te, non ricavati dalla storia.')
+  if (rif.metodi.every(m => m.fonte === 'nd')) attenzioni.push('Storia insufficiente: servono almeno 3 anni con la capitalizzazione a fine anno.')
+  attenzioni.push('I multipli storici valgono se l\'azienda non è cambiata molto; per le cicliche un multiplo basso al picco degli utili può ingannare.')
 
   return (
     <div className="space-y-3">
       <div className="grid gap-3 lg:grid-cols-2">
-        <section className={`rounded-lg border p-4 space-y-3 ${TINTA_SEGNALE[esito.segnale]}`}>
+        <section className={`rounded-lg border p-4 space-y-2 ${TINTA_SEGNALE[esito.segnale]}`}>
           <div className="flex items-center gap-2">
             <p className="text-sm font-medium opacity-80 flex-1"><Voce k="vi">Valutazione</Voce></p>
             <InfoBox title="Come leggere la valutazione">
-              <p>Dice se il <strong>prezzo</strong> di oggi è sotto o sopra il <strong>valore stimato</strong> dell&apos;azione. Non dice se l&apos;azienda è buona: per quello guarda la salute.</p>
-              <p>Il valore stimato è una media di più metodi, in tre scenari. La differenza tra valore e prezzo è il <strong>margine di sicurezza</strong>. Sotto trovi i passaggi del calcolo.</p>
+              <p>Confronta il <strong>prezzo di oggi</strong> con quello che il mercato ha pagato in passato per la stessa azienda, applicato ai suoi numeri attuali. Nessuna previsione sul futuro.</p>
+              <p>&ldquo;Sottovalutata&rdquo; = costa meno del solito per questa azienda. Non dice se l&apos;azienda è buona: per quello c&apos;è la salute.</p>
             </InfoBox>
           </div>
           <p className="num-display text-3xl font-semibold">{esito.titolo}</p>
-          {esito.mos.cent != null && prezzo != null && intr.vi.cent != null ? (
+          {mos != null ? (
             <>
-              <p className="text-sm">
-                Prezzo <strong className="font-mono">{fmtN(prezzo, 2)} {v}</strong> contro un valore stimato di <strong className="font-mono">{fmtN(intr.vi.cent, 2)} {v}</strong>
-                {' '}(<Voce k="mos">margine di sicurezza</Voce> <strong>{fmtSegnato(esito.mos.cent)}</strong>).
-              </p>
-              <div className="rounded-md bg-white/70 text-gray-700"><ScalaSintesi prud={intr.vi.prud} cent={intr.vi.cent} ott={intr.vi.ott} prezzo={prezzo} /></div>
-              <p className="text-[12px] opacity-90">{leggiScala(esito)}</p>
+              <p className="text-sm">{mos >= 0 ? `Il prezzo è ${fmtN(Math.abs(mos), 0)}% sotto` : `Il prezzo è ${fmtN(Math.abs(mos), 0)}% sopra`} il livello a cui il mercato l&apos;ha valutata in passato.</p>
+              <div className="rounded-md bg-white/70 text-gray-700"><ScalaSintesi prud={rif.vi.prud} cent={rif.vi.cent} ott={rif.vi.ott} prezzo={prezzo} /></div>
             </>
           ) : <p className="text-sm opacity-90">{esito.motivazione[0]}</p>}
-          <button onClick={() => onVai('intrinseco')} className="text-[12px] font-medium underline underline-offset-2">Vedi metodi e scenari</button>
+          <div className="flex items-center gap-3 pt-1">
+            <button onClick={() => setAperto('passi')} className="text-[12px] font-medium underline underline-offset-2">Come ci siamo arrivati</button>
+            <button onClick={() => onVai('valutazione')} className="text-[12px] font-medium underline underline-offset-2">Dettaglio</button>
+          </div>
         </section>
 
-        <section className={`rounded-lg border p-4 space-y-3 ${TINTA_SALUTE[salute.livello]}`}>
+        <section className={`rounded-lg border p-4 space-y-2 ${TINTA_SALUTE[salute.livello]}`}>
           <div className="flex items-center gap-2">
             <p className="text-sm font-medium opacity-80 flex-1"><Voce k="salute">Salute dell&apos;azienda</Voce></p>
             <InfoBox title="Come leggere la salute">
-              <p>Riassume quattro aspetti: <strong>redditività</strong> (quanto guadagna), <strong>crescita</strong>, <strong>solidità</strong> (debiti) e <strong>cassa</strong>. Ogni indicatore ha un semaforo con soglie visibili.</p>
-              <p>Verde vale 1, ambra 0,5, rosso 0; la media dà il giudizio (≥ 75% solida, ≥ 50% discreta, sotto debole). Se un indicatore critico di solidità è rosso, il giudizio non può essere &ldquo;solida&rdquo;.</p>
-              <p>È indipendente dal prezzo: un&apos;ottima azienda può essere cara.</p>
+              <p>Riassume <strong>redditività</strong> (quanto guadagna), <strong>crescita</strong>, <strong>solidità</strong> (debiti) e <strong>cassa</strong>, con semafori e soglie visibili. Si basa solo su dati attuali e storici.</p>
+              <p>Verde vale 1, ambra 0,5, rosso 0; la media dà il giudizio (≥ 75% solida, ≥ 50% discreta, sotto debole). È indipendente dal prezzo.</p>
             </InfoBox>
           </div>
           <p className="num-display text-3xl font-semibold">{salute.titolo}</p>
-          <p className="text-[12px] opacity-90">{salute.nota}</p>
-          {(salute.forti.length > 0 || salute.deboli.length > 0) && (
-            <ul className="text-sm space-y-1">
-              {salute.forti.map((f, i) => <li key={`f${i}`} className="flex gap-2"><i className="mt-1.5 h-2 w-2 rounded-full bg-green-600 shrink-0" />{f}</li>)}
-              {salute.deboli.map((f, i) => <li key={`d${i}`} className="flex gap-2"><i className="mt-1.5 h-2 w-2 rounded-full bg-amber-500 shrink-0" />{f}</li>)}
+          <p className="text-sm">{salute.punteggio == null ? salute.nota : `${salute.forti.length ? salute.forti.length + ' punti di forza' : 'Nessun punto di forza netto'}${salute.deboli.length ? ` e ${salute.deboli.length} da osservare` : ''}.`}</p>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {gruppi.filter(([, l]) => l.length > 0).map(([n, l]) => (
+              <span key={n} className="inline-flex items-center gap-1.5 rounded-full bg-white/70 px-2.5 py-1 text-[12px] text-gray-700">
+                <i className={`h-2 w-2 rounded-full ${PUNTO[statoGruppo(l)]}`} />{n}
+              </span>
+            ))}
+          </div>
+          <div className="flex items-center gap-3 pt-1">
+            <button onClick={() => setAperto('numeri')} className="text-[12px] font-medium underline underline-offset-2">Numeri chiave</button>
+            <button onClick={() => onVai('qualita')} className="text-[12px] font-medium underline underline-offset-2">Tutti gli indicatori</button>
+          </div>
+        </section>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <KpiCard label="Prezzo" color="#4a6fa1" value={fmtMisura(prezzo, 'px', v)} delta={null}
+          badge={<span className="text-[11px] text-gray-400">{mercato?.manuale ? 'manuale' : 'ultima quotazione'}</span>}
+          minis={[{ label: 'Market cap', value: fmtMisura(cap?.valore ?? null, 'mln', v) }]} />
+        <KpiCard label="Prezzo ai multipli storici" color="#3f6b4f" value={fmtMisura(rif.vi.cent, 'px', v)} delta={null}
+          badge={<span className="text-[11px] text-gray-400">mediana</span>}
+          minis={[{ label: 'Fascia bassa', value: fmtMisura(rif.vi.prud, 'px', v) }, { label: 'Fascia alta', value: fmtMisura(rif.vi.ott, 'px', v) }]} />
+        <KpiCard label="Margine di sicurezza" color="#a9b092" tone={tone} value={mos == null ? 'N/D' : fmtSegnato(mos)} delta={null}
+          badge={<span className="text-[11px] text-gray-400">vs mediana storica</span>}
+          minis={[{ label: 'Vs fascia bassa', value: esito.mos.prud == null ? 'N/D' : fmtSegnato(esito.mos.prud) }, { label: 'Vs fascia alta', value: esito.mos.ott == null ? 'N/D' : fmtSegnato(esito.mos.ott) }]} />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={() => setAperto('passi')} className="btn-secondary">Come ci siamo arrivati</button>
+        <button onClick={() => setAperto('numeri')} className="btn-secondary">Numeri chiave</button>
+        <button onClick={() => setAperto('attenzioni')} className="btn-secondary">Da tenere presente ({attenzioni.length})</button>
+        <span className="flex-1" />
+        <p className="text-[11px] text-gray-400">Stima basata sui dati, non un consiglio di acquisto o vendita.</p>
+      </div>
+
+      <Drawer open={aperto === 'passi'} onClose={() => setAperto(null)} variant="center" title="Come ci siamo arrivati" subtitle="Passo per passo, con i numeri reali">
+        <ol className="space-y-3 text-sm text-gray-700">
+          {passi.map(p => <li key={p.titolo}><p className="font-medium text-gray-900">{p.titolo}</p><p className="text-gray-600">{p.testo}</p></li>)}
+        </ol>
+      </Drawer>
+      <Drawer open={aperto === 'attenzioni'} onClose={() => setAperto(null)} variant="center" title="Da tenere presente">
+        <ul className="space-y-2 text-sm text-gray-700 list-disc pl-5">{attenzioni.map((a, i) => <li key={i}>{a}</li>)}</ul>
+        <button onClick={() => { setAperto(null); onImpostazioni() }} className="btn-secondary mt-4">Apri le impostazioni</button>
+      </Drawer>
+      <Drawer open={aperto === 'numeri'} onClose={() => setAperto(null)} title="Numeri chiave" subtitle="Clicca un nome per la spiegazione">
+        <div className="space-y-5">
+          <section>
+            <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Quanto costa</h3>
+            <ul className="grid grid-cols-2 gap-2">
+              {costo.map(m => (
+                <li key={m.key} className="rounded-md border border-surface-100 px-3 py-2">
+                  <p className="text-[12px] text-gray-500"><Voce k={m.key} valore={fmtMisura(m.valore, m.fmt)}>{m.label}</Voce></p>
+                  <p className="font-mono tabular-nums font-semibold text-gray-900">{m.valore == null ? <button onClick={onScheda} className="text-amber-700 text-sm font-normal hover:underline">N/D · inserisci</button> : fmtMisura(m.valore, m.fmt)}</p>
+                </li>
+              ))}
             </ul>
-          )}
-          <button onClick={() => onVai('qualita')} className="text-[12px] font-medium underline underline-offset-2">Vedi tutti gli indicatori</button>
-        </section>
-      </div>
-
-      <section className="card">
-        <details open>
-          <summary className="num-display text-base font-semibold text-gray-900 cursor-pointer">Come ci siamo arrivati</summary>
-          <ol className="mt-3 space-y-2 text-sm text-gray-700">
-            {passi.map(p => <li key={p.titolo}><p className="font-medium text-gray-900">{p.titolo}</p><p className="text-gray-600">{p.testo}</p></li>)}
-          </ol>
-          <p className="mt-3 text-[11px] text-gray-400">È una stima basata sui dati e sulle ipotesi inseriti, non un consiglio di acquisto o vendita.</p>
-        </details>
-      </section>
-
-      <div className="grid gap-3 lg:grid-cols-2">
-        <section className="card">
-          <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Quanto costa <span className="text-gray-400 font-normal">· clicca un nome per la spiegazione</span></h3>
-          <ul className="grid grid-cols-2 gap-2">
-            {costo.map(m => (
-              <li key={m.key} className="rounded-md border border-surface-100 px-3 py-2">
-                <p className="text-[12px] text-gray-500"><Voce k={m.key} valore={fmtMisura(m.valore, m.fmt)}>{m.label}</Voce></p>
-                <p className="font-mono tabular-nums font-semibold text-gray-900">{m.valore == null ? <button onClick={onScheda} className="text-amber-700 text-sm font-normal hover:underline">N/D · inserisci</button> : fmtMisura(m.valore, m.fmt)}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-        <section className="card">
-          <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Com&apos;è l&apos;azienda <span className="text-gray-400 font-normal">· clicca un nome per la spiegazione</span></h3>
-          <ul className="grid grid-cols-2 gap-2">
-            {azienda.map(i => (
-              <li key={i.key} className="rounded-md border border-surface-100 px-3 py-2">
-                <p className="text-[12px] text-gray-500 flex items-center gap-1.5"><i className={`h-2 w-2 rounded-full ${PUNTO[i.stato]}`} /><Voce k={i.key} valore={fmtMisura(i.valore, i.fmt)}>{i.label}</Voce></p>
-                <p className="font-mono tabular-nums font-semibold text-gray-900">{i.valore == null ? 'N/D' : fmtMisura(i.valore, i.fmt)}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
-
-      {attenzioni.length > 0 && (
-        <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="font-medium">Da tenere presente:</span>
-          {attenzioni.map((a, i) => <span key={i}>{a}</span>)}
-          <button onClick={onIpotesi} className="underline font-medium">Adatta le ipotesi</button>
+          </section>
+          <section>
+            <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Com&apos;è l&apos;azienda</h3>
+            <ul className="grid grid-cols-2 gap-2">
+              {azienda.map(i => (
+                <li key={i.key} className="rounded-md border border-surface-100 px-3 py-2">
+                  <p className="text-[12px] text-gray-500 flex items-center gap-1.5"><i className={`h-2 w-2 rounded-full ${PUNTO[i.stato]}`} /><Voce k={i.key} valore={fmtMisura(i.valore, i.fmt)}>{i.label}</Voce></p>
+                  <p className="font-mono tabular-nums font-semibold text-gray-900">{i.valore == null ? 'N/D' : fmtMisura(i.valore, i.fmt)}</p>
+                </li>
+              ))}
+            </ul>
+          </section>
         </div>
-      )}
+      </Drawer>
     </div>
   )
 }
 
-// ───────────── Valutazione ─────────────
+// ───────────── Valutazione: oggi contro la storia ─────────────
 
-export function TabValutazione({ misure, onScheda }: { misure: Misura[]; onScheda: () => void }) {
+function BarraStoria({ m }: { m: MetodoRif }) {
+  const st = m.stat
+  if (!st || st.min == null || st.max == null) return null
+  const xs = [st.min, st.max, ...(m.attuale != null ? [m.attuale] : [])]
+  const lo = Math.min(...xs) * 0.9, hi = Math.max(...xs) * 1.1
+  const pos = (x: number) => `${((x - lo) / (hi - lo)) * 100}%`
   return (
-    <section className="card !p-0 overflow-hidden">
-      <header className="flex items-center gap-2 px-4 py-3 border-b border-surface-100">
-        <h2 className="num-display text-base font-semibold text-gray-900 flex-1">Multipli: quanto costa il titolo</h2>
-        <InfoBox title="Come si legge">
-          <p>I <strong>multipli</strong> misurano quanto paghi rispetto a ciò che l&apos;azienda guadagna o possiede. Esempio: P/E 15 = paghi 15 per ogni 1 di utile annuo.</p>
-          <p>Più basso = più economico, ma va confrontato con aziende simili e con la storia del titolo: un multiplo basso può anche segnalare problemi. Non dicono se l&apos;azienda è buona (per quello c&apos;è &ldquo;Salute azienda&rdquo;).</p>
-          <p>Clicca il nome di un indicatore per la spiegazione. <strong>N/D</strong> = dato mancante, mai stimato: lo inserisci tu. Le righe grigie non hanno senso per il settore scelto.</p>
-        </InfoBox>
-      </header>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[520px] m-cards">
-          <thead><tr><th className="table-th">Indicatore</th><th className="table-th text-right">Valore</th><th className="table-th">Formula</th></tr></thead>
-          <tbody>
-            {misure.map(m => (
-              <tr key={m.key} className={m.nonApplicabile ? 'opacity-50' : ''}>
-                <td className="table-td font-medium"><Voce k={m.key} valore={fmtMisura(m.valore, m.fmt)}>{m.label}</Voce></td>
-                <td className="table-td text-right font-mono tabular-nums" data-label="Valore">
-                  {m.valore != null ? fmtMisura(m.valore, m.fmt) : m.nonApplicabile ? <span className="text-gray-400">n/a</span>
-                    : <button onClick={onScheda} className="text-amber-700 hover:underline">N/D · inserisci</button>}
-                </td>
-                <td className="table-td text-[12px] text-gray-500" data-label="Formula">{m.valore == null && m.motivo ? m.motivo : m.formula}</td>
+    <div className="relative h-2 rounded-full bg-surface-100 min-w-[120px]">
+      {st.p25 != null && st.p75 != null && <div className="absolute h-2 rounded-full bg-brand-200" style={{ left: pos(st.p25), width: `calc(${pos(st.p75)} - ${pos(st.p25)})` }} />}
+      {st.med != null && <div className="absolute -top-0.5 h-3 w-0.5 bg-brand-600" style={{ left: pos(st.med) }} />}
+      {m.attuale != null && <div className="absolute -top-1 h-4 w-1 rounded bg-gray-800" style={{ left: pos(m.attuale) }} title="Oggi" />}
+    </div>
+  )
+}
+
+export function TabValutazione({ rif, misure, esito, mercato, conc, onScheda, onImpostazioni }: {
+  rif: Riferimento; misure: Misura[]; esito: Esito; mercato: Mercato | null; conc: string | null; onScheda: () => void; onImpostazioni: () => void
+}) {
+  const v = mercato?.valuta ?? ''
+  const prezzo = mercato?.prezzo ?? null
+  const altri = misure.filter(m => !rif.metodi.some(x => x.id === m.key) && !m.nonApplicabile && m.key !== 'prezzo')
+  return (
+    <div className="space-y-3">
+      <section className="card !p-0 overflow-hidden">
+        <header className="flex items-center gap-2 px-4 py-3 border-b border-surface-100">
+          <h2 className="num-display text-base font-semibold text-gray-900 flex-1">Oggi contro la sua storia</h2>
+          <button onClick={onImpostazioni} className="btn-secondary !py-1.5 !text-[12px]">Impostazioni</button>
+          <InfoBox title="Come si legge">
+            <p>Per ogni <strong>multiplo</strong> (es. P/E = quanti anni di utile paghi) vedi quello di <strong>oggi</strong> e quello che il mercato ha pagato <strong>negli anni passati</strong> per la stessa azienda.</p>
+            <p>Nella barra: la fascia verde è il range normale (dal 25° al 75° percentile), la tacca verde scura la mediana, la linea nera il valore di oggi. Linea a sinistra della fascia = costa meno del solito.</p>
+            <p>L&apos;ultima colonna applica la mediana ai numeri di oggi e dà il <strong>prezzo ai multipli storici</strong>. Il valore finale è la media dei metodi. Nessuna previsione: solo dati attuali e storici.</p>
+            <p>Clicca il nome di un multiplo per la spiegazione.</p>
+          </InfoBox>
+        </header>
+        <ScalaSintesi prud={rif.vi.prud} cent={rif.vi.cent} ott={rif.vi.ott} prezzo={prezzo} />
+        {esito.mos.cent != null && <p className="px-4 pb-3 text-sm text-gray-700">{leggiScala(esito)}{conc ? ` ${conc}` : ''}</p>}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px]">
+            <thead><tr>
+              <th className="table-th">Multiplo</th><th className="table-th text-right">Oggi</th><th className="table-th">Storia (fascia e mediana)</th>
+              <th className="table-th text-right">Oggi vs mediana</th><th className="table-th text-right">Prezzo alla mediana {v && `(${v})`}</th>
+            </tr></thead>
+            <tbody>
+              {rif.metodi.map(m => {
+                const med = m.mult.cent
+                const diff = m.attuale != null && med != null && med > 0 ? (m.attuale / med - 1) * 100 : null
+                return (
+                  <tr key={m.id}>
+                    <td className="table-td">
+                      <p className="font-medium text-gray-800"><Voce k={`m:${m.id}`}>{m.label}</Voce></p>
+                      <p className="text-[11px] text-gray-400 leading-snug">
+                        {m.fonte === 'storia' && m.stat ? `${m.stat.n} anni di storia` : m.fonte === 'manuale' ? 'Multiplo scelto da te' : 'N/D'}
+                      </p>
+                    </td>
+                    <td className="table-td text-right font-mono tabular-nums">{m.attuale == null ? 'N/D' : `${fmtN(m.attuale, 1)}x`}</td>
+                    <td className="table-td">
+                      {m.fonte === 'storia' && m.stat && m.stat.med != null ? (
+                        <div className="space-y-1">
+                          <BarraStoria m={m} />
+                          <p className="text-[11px] text-gray-500 font-mono">{fmtN(m.stat.p25 ?? 0, 1)}x – {fmtN(m.stat.p75 ?? 0, 1)}x · mediana {fmtN(m.stat.med, 1)}x</p>
+                        </div>
+                      ) : m.fonte === 'manuale' ? <p className="text-[12px] text-gray-600 font-mono">mediana {fmtN(m.mult.cent ?? 0, 1)}x (tua)</p>
+                        : <p className="text-[12px] text-amber-700">{m.motivo} <button onClick={onScheda} className="underline">Scheda dati</button></p>}
+                    </td>
+                    <td className={`table-td text-right font-mono tabular-nums ${diff == null ? 'text-gray-300' : diff <= 0 ? 'text-green-700' : 'text-red-700'}`}>{diff == null ? 'N/D' : `${diff >= 0 ? '+' : '−'}${fmtN(Math.abs(diff), 0)}%`}</td>
+                    <td className="table-td text-right font-mono tabular-nums">{m.valori.cent == null ? 'N/D' : fmtN(m.valori.cent, 2)}</td>
+                  </tr>
+                )
+              })}
+              <tr className="bg-surface-50">
+                <td className="table-td font-semibold text-gray-900" colSpan={4}><Voce k="vi">Prezzo ai multipli storici (media)</Voce> · fascia bassa {rif.vi.prud == null ? 'N/D' : fmtN(rif.vi.prud, 2)} · alta {rif.vi.ott == null ? 'N/D' : fmtN(rif.vi.ott, 2)}</td>
+                <td className="table-td text-right font-mono tabular-nums font-semibold">{rif.vi.cent == null ? 'N/D' : fmtN(rif.vi.cent, 2)}</td>
               </tr>
+              <tr>
+                <td className="table-td text-gray-600" colSpan={4}>Prezzo di mercato</td>
+                <td className="table-td text-right font-mono tabular-nums text-gray-600">{prezzo == null ? 'N/D' : fmtN(prezzo, 2)}</td>
+              </tr>
+              <tr>
+                <td className="table-td font-semibold" colSpan={4}><Voce k="mos">Margine di sicurezza</Voce></td>
+                <td className={`table-td text-right font-mono tabular-nums font-semibold ${esito.mos.cent == null ? 'text-gray-300' : esito.mos.cent >= 0 ? 'text-green-700' : 'text-red-700'}`}>{esito.mos.cent == null ? 'N/D' : fmtSegnato(esito.mos.cent)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        {rif.note.length > 0 && <ul className="px-4 py-3 text-[12px] text-gray-500 space-y-1 border-t border-surface-100">{rif.note.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+      </section>
+
+      {altri.length > 0 && (
+        <section className="card">
+          <h3 className="num-display text-sm font-semibold text-gray-900 mb-2">Altri indicatori di prezzo <span className="text-gray-400 font-normal">· senza storia, solo oggi</span></h3>
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {altri.map(m => (
+              <li key={m.key} className="rounded-md border border-surface-100 px-3 py-2">
+                <p className="text-[12px] text-gray-500"><Voce k={m.key} valore={fmtMisura(m.valore, m.fmt)}>{m.label}</Voce></p>
+                <p className="font-mono tabular-nums font-semibold text-gray-900">{m.valore == null ? <button onClick={onScheda} className="text-amber-700 text-sm font-normal hover:underline">N/D · inserisci</button> : fmtMisura(m.valore, m.fmt)}</p>
+                {m.valore == null && m.motivo && <p className="text-[11px] text-gray-400 leading-snug mt-0.5">{m.motivo}</p>}
+              </li>
             ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
+          </ul>
+        </section>
+      )}
+    </div>
   )
 }
 
@@ -284,7 +390,7 @@ export function TabQualita({ q, settore, onScheda }: { q: Qualita; settore: Sett
         <div className="flex-1 min-w-[220px]">
           <p className="num-display text-base font-semibold text-gray-900">Salute sommaria</p>
           <p className="text-[12px] text-gray-500">
-            {valutati === 0 ? 'Dati insufficienti per un giudizio.' : `${n('ok')} indicatori buoni, ${n('warn')} da osservare, ${n('ko')} deboli su ${valutati} valutabili. Soglie modificabili in Ipotesi.`}
+            {valutati === 0 ? 'Dati insufficienti per un giudizio.' : `${n('ok')} indicatori buoni, ${n('warn')} da osservare, ${n('ko')} deboli su ${valutati} valutabili. Soglie modificabili nelle Impostazioni.`}
           </p>
         </div>
         <div className="flex items-center gap-3 text-[12px] text-gray-600">
@@ -295,7 +401,7 @@ export function TabQualita({ q, settore, onScheda }: { q: Qualita; settore: Sett
         </div>
         <InfoBox title="Come si legge">
           <p>Qui si misura <strong>quanto è buona l&apos;azienda</strong>, a prescindere dal prezzo: un&apos;ottima azienda può essere cara e una mediocre economica.</p>
-          <p>Ogni indicatore ha un <strong>semaforo</strong>: verde = buono, ambra = da osservare, rosso = debole. Le soglie sono scritte sotto ogni riga e le puoi cambiare in Ipotesi. Clicca il nome per sapere cos&apos;è e da dove deriva.</p>
+          <p>Ogni indicatore ha un <strong>semaforo</strong>: verde = buono, ambra = da osservare, rosso = debole. Le soglie sono scritte sotto ogni riga e le puoi cambiare nelle Impostazioni (Avanzate). Clicca il nome per sapere cos&apos;è e da dove deriva.</p>
           <p>Si guardano quattro cose: <strong>redditività</strong> (quanto guadagna), <strong>crescita</strong>, <strong>solidità</strong> (quanto debito ha) e <strong>cassa</strong> (quanta ne produce). Gli indicatori cambiano col settore ({settore}).</p>
         </InfoBox>
       </section>
@@ -317,13 +423,11 @@ export function TabQualita({ q, settore, onScheda }: { q: Qualita; settore: Sett
   )
 }
 
-// ───────────── Valore intrinseco ─────────────
-
 function ScalaSintesi(p: { prud: number | null; cent: number | null; ott: number | null; prezzo: number | null }) {
   return (
     <div>
       <Scala {...p} />
-      <p className="px-3 pb-2 text-[10px] text-gray-500">Barra = da scenario prudenziale a ottimistico · tacca verde = valore centrale · linea nera = prezzo</p>
+      <p className="px-3 pb-2 text-[10px] text-gray-500">Barra = fascia storica (bassa-alta) · tacca verde = mediana storica · linea nera = prezzo di oggi</p>
     </div>
   )
 }
@@ -342,7 +446,7 @@ function Scala({ prud, cent, ott, prezzo }: { prud: number | null; cent: number 
         {cent != null && (
           <div className="absolute -top-1.5" style={{ left: pos(cent) }}>
             <div className="h-5 w-1 -translate-x-1/2 rounded bg-brand-600" />
-            <p className="absolute top-6 -translate-x-1/2 whitespace-nowrap text-[10px] font-mono text-brand-700">VI {fmtN(cent, 1)}</p>
+            <p className="absolute top-6 -translate-x-1/2 whitespace-nowrap text-[10px] font-mono text-brand-700">Mediana {fmtN(cent, 1)}</p>
           </div>
         )}
         {prezzo != null && (
@@ -356,106 +460,22 @@ function Scala({ prud, cent, ott, prezzo }: { prud: number | null; cent: number 
   )
 }
 
-export function TabIntrinseco({ intr, esito, mercato, sens, onIpotesi }: { intr: Intrinseco; esito: Esito; mercato: Mercato | null; sens: Sensibilita; onIpotesi: () => void }) {
-  const v = mercato?.valuta ?? ''
-  const prezzo = mercato?.prezzo ?? null
-  return (
-    <section className="card !p-0 overflow-hidden">
-      <header className="flex items-center gap-2 px-4 py-3 border-b border-surface-100">
-        <h2 className="num-display text-base font-semibold text-gray-900 flex-1">Valore intrinseco: metodi e scenari</h2>
-        <button onClick={onIpotesi} className="btn-secondary !py-1.5 !text-[12px]">Modifica ipotesi</button>
-        <InfoBox title="Come si legge">
-          <p>Il <strong>valore intrinseco</strong> è il prezzo &ldquo;giusto&rdquo; stimato per un&apos;azione. Si ottiene con più metodi (righe della tabella) e tre scenari: <strong>prudenziale</strong> (ipotesi pessimistiche), <strong>centrale</strong> e <strong>ottimistico</strong>.</p>
-          <p>Nella scala in alto: la <strong>barra</strong> va dal valore prudenziale all&apos;ottimistico, la <strong>tacca verde</strong> è il centrale, la <strong>linea nera</strong> è il prezzo. Prezzo a sinistra della barra = molto conveniente; dentro la barra = prezzo in linea; a destra = caro.</p>
-          <p>Il <strong>margine di sicurezza</strong> è la distanza tra valore e prezzo: positivo = prezzo sotto il valore. La stima dipende dalle ipotesi (pulsante Modifica ipotesi): sono assunzioni tue, non dati. Clicca un metodo per vedere come funziona.</p>
-        </InfoBox>
-      </header>
-      <ScalaSintesi prud={intr.vi.prud} cent={intr.vi.cent} ott={intr.vi.ott} prezzo={prezzo} />
-      {esito.mos.cent != null && <p className="px-4 pb-3 text-sm text-gray-700">{leggiScala(esito)}</p>}
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px]">
-          <thead>
-            <tr><th className="table-th">Metodo</th>{SCENARI.map(s => <th key={s.id} className="table-th text-right"><Voce k="scenari">{s.label}</Voce></th>)}</tr>
-          </thead>
-          <tbody>
-            {intr.metodi.map(m => (
-              <tr key={m.id}>
-                <td className="table-td">
-                  <p className="font-medium text-gray-800"><Voce k={`m:${m.id}`}>{m.label}</Voce></p>
-                  <p className="text-[11px] text-gray-400 leading-snug">{m.valori.cent == null && m.motivo ? `N/D: ${m.motivo}` : m.formula}</p>
-                </td>
-                {SCENARI.map(s => <td key={s.id} className="table-td text-right font-mono tabular-nums">{m.valori[s.id] == null ? <span className="text-gray-300">N/D</span> : fmtN(m.valori[s.id]!, 2)}</td>)}
-              </tr>
-            ))}
-            <tr className="bg-surface-50">
-              <td className="table-td font-semibold text-gray-900"><Voce k="vi">Valore intrinseco</Voce> {v && `(${v})`}</td>
-              {SCENARI.map(s => <td key={s.id} className="table-td text-right font-mono tabular-nums font-semibold">{intr.vi[s.id] == null ? 'N/D' : fmtN(intr.vi[s.id]!, 2)}</td>)}
-            </tr>
-            <tr>
-              <td className="table-td text-gray-600">Prezzo di mercato</td>
-              {SCENARI.map(s => <td key={s.id} className="table-td text-right font-mono tabular-nums text-gray-600">{prezzo == null ? 'N/D' : fmtN(prezzo, 2)}</td>)}
-            </tr>
-            <tr>
-              <td className="table-td font-semibold"><Voce k="mos">Margine di sicurezza</Voce></td>
-              {SCENARI.map(s => {
-                const m = esito.mos[s.id]
-                return <td key={s.id} className={`table-td text-right font-mono tabular-nums font-semibold ${m == null ? 'text-gray-300' : m >= 0 ? 'text-green-700' : 'text-red-700'}`}>{m == null ? 'N/D' : fmtSegnato(m)}</td>
-              })}
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      {intr.note.length > 0 && <ul className="px-4 py-3 text-[12px] text-gray-500 space-y-1 border-t border-surface-100">{intr.note.map((n, i) => <li key={i}>{n}</li>)}</ul>}
-      {sens.righe.length > 0 && sens.base !== 'nd' && (
-        <div className="border-t border-surface-100">
-          <div className="flex items-center gap-2 px-4 pt-3">
-            <h3 className="num-display text-sm font-semibold text-gray-900 flex-1">E se le ipotesi fossero diverse?</h3>
-            <InfoBox title="A cosa serve">
-              <p>Sposta una ipotesi alla volta (le altre restano ferme) e mostra come cambiano il valore stimato centrale e il verdetto. Non devi cambiare nulla: serve a capire <strong>quanto è fragile la stima</strong>.</p>
-              <p>Se il verdetto cambia con piccoli spostamenti, la stima è incerta: fidati meno. Se resta uguale, è più solida. In grassetto i casi in cui il verdetto cambia.</p>
-            </InfoBox>
-          </div>
-          {sens.frase && <p className="px-4 pt-1 text-sm text-gray-700">{sens.frase}</p>}
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[480px] mt-2">
-              <thead><tr><th className="table-th">Se cambia</th><th className="table-th">Verso il basso</th><th className="table-th">Verso l&apos;alto</th></tr></thead>
-              <tbody>
-                {sens.righe.map(r => (
-                  <tr key={r.id}>
-                    <td className="table-td font-medium text-gray-800">{r.etichetta}</td>
-                    {([['giu', r.testoGiu, r.giu], ['su', r.testoSu, r.su]] as const).map(([k, testo, c]) => {
-                      const cambia = c.segnale !== 'nd' && c.segnale !== sens.base
-                      return (
-                        <td key={k} className={`table-td ${cambia ? 'font-semibold' : ''}`}>
-                          <p className="text-[11px] text-gray-400 font-normal">{testo}</p>
-                          <p className="font-mono tabular-nums">{c.vi == null ? 'N/D' : fmtN(c.vi, 2)} <span className="font-sans text-[12px] text-gray-500">{c.segnale === 'sotto' ? 'sottovalutata' : c.segnale === 'sopra' ? 'sopravvalutata' : c.segnale === 'corretta' ? 'corretta' : ''}</span></p>
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-    </section>
-  )
-}
-
 // ───────────── Storico ─────────────
 
-type KpiStorico = 'ricavi' | 'mop' | 'roe' | 'fcf' | 'eps' | 'dnEbitda'
+type KpiStorico = 'ricavi' | 'mop' | 'roe' | 'fcf' | 'eps' | 'dnEbitda' | 'pe' | 'pfcf' | 'pb'
 const KPI_STORICO: { value: KpiStorico; label: string; fmt: 'mln' | 'pct' | 'px' | 'x' }[] = [
   { value: 'ricavi', label: 'Ricavi', fmt: 'mln' }, { value: 'mop', label: 'Margine op.', fmt: 'pct' }, { value: 'roe', label: 'ROE', fmt: 'pct' },
   { value: 'fcf', label: 'FCF', fmt: 'mln' }, { value: 'eps', label: 'EPS', fmt: 'px' }, { value: 'dnEbitda', label: 'Debito/EBITDA', fmt: 'x' },
+  { value: 'pe', label: 'P/E', fmt: 'x' }, { value: 'pfcf', label: 'P/FCF', fmt: 'x' }, { value: 'pb', label: 'P/B', fmt: 'x' },
 ]
 const TICK = { fontSize: 11, fill: '#6b7280' }
 
 export function TabStorico({ serie, snapshots, valuta, onSalva, salvando }: {
   serie: PuntoStorico[]; snapshots: Snapshot[]; valuta: string; onSalva: () => void; salvando: boolean
 }) {
-  const [kpi, setKpi] = useState<KpiStorico>('ricavi')
+  const [kpiSel, setKpi] = useState<KpiStorico>('ricavi')
+  const disp = KPI_STORICO.filter(k => serie.some(x => x[k.value] != null))
+  const kpi: KpiStorico = disp.some(k => k.value === kpiSel) ? kpiSel : (disp[0]?.value ?? 'ricavi')
   const def = KPI_STORICO.find(k => k.value === kpi)!
   const dati = serie.map(p => ({ anno: p.anno, v: p[kpi] }))
   const dSnap = snapshots.map(s => ({ data: dataIt(s.data), prezzo: s.prezzo, vi: s.vi_centrale, prud: s.vi_prudenziale, ott: s.vi_ottimistico }))
@@ -470,7 +490,7 @@ export function TabStorico({ serie, snapshots, valuta, onSalva, salvando }: {
             <p>Sotto al grafico trovi cosa significa l&apos;indicatore selezionato e come è calcolato. Servono almeno due anni.</p>
           </InfoBox>
         </header>
-        <div className="px-4 py-2 overflow-x-auto"><SegmentedControl options={KPI_STORICO.map(k => ({ value: k.value, label: k.label }))} value={kpi} onChange={setKpi} ariaLabel="KPI" /></div>
+        <div className="px-4 py-2 overflow-x-auto"><SegmentedControl options={disp.map(k => ({ value: k.value, label: k.label }))} value={kpi} onChange={setKpi} ariaLabel="KPI" /></div>
         {dati.length < 2 ? <p className="px-4 py-8 text-sm text-gray-400">Servono almeno due bilanci annuali.</p> : grafico(
           <BarChart data={dati} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
             <CartesianGrid stroke="#ececE1" vertical={false} />
@@ -498,10 +518,10 @@ export function TabStorico({ serie, snapshots, valuta, onSalva, salvando }: {
       </section>
       <section className="card !p-0 overflow-hidden">
         <header className="flex items-center gap-2 px-4 py-3 border-b border-surface-100">
-          <h2 className="num-display text-base font-semibold text-gray-900 flex-1">Valore intrinseco nel tempo</h2>
+          <h2 className="num-display text-base font-semibold text-gray-900 flex-1">Prezzo di riferimento nel tempo</h2>
           <button onClick={onSalva} disabled={salvando} className="btn-primary !py-1.5 !text-[12px]">{salvando ? 'Salvo…' : 'Salva istantanea'}</button>
           <InfoBox title="Come si legge">
-            <p>Un&apos;<strong>istantanea</strong> salva la stima di oggi: prezzo, valore intrinseco (con le ipotesi di quel momento) e margine di sicurezza. Premi &ldquo;Salva istantanea&rdquo; ogni volta che aggiorni i dati o rivedi le ipotesi: nel tempo vedrai se il prezzo si avvicina al valore o se la stima cambia.</p>
+            <p>Un&apos;<strong>istantanea</strong> salva la stima di oggi: prezzo, prezzo ai multipli storici e margine di sicurezza. Premi &ldquo;Salva istantanea&rdquo; ogni volta che aggiorni i dati o rivedi le ipotesi: nel tempo vedrai se il prezzo si avvicina al valore o se la stima cambia.</p>
             <p>Il grafico serve ad avere memoria delle tue valutazioni, non a prevedere il prezzo.</p>
           </InfoBox>
         </header>
@@ -512,15 +532,15 @@ export function TabStorico({ serie, snapshots, valuta, onSalva, salvando }: {
             <YAxis tick={TICK} tickLine={false} axisLine={false} width={48} domain={['auto', 'auto']} />
             <Tooltip formatter={(x: unknown) => (typeof x === 'number' ? `${fmtN(x, 2)} ${valuta}` : 'N/D')} />
             <Line type="monotone" dataKey="prezzo" name="Prezzo" stroke="#4a6fa1" strokeWidth={2} dot={false} />
-            <Line type="monotone" dataKey="vi" name="VI centrale" stroke="#3f6b4f" strokeWidth={2} dot={false} />
-            <Line type="monotone" dataKey="prud" name="VI prudenziale" stroke="#a9b092" strokeDasharray="4 3" dot={false} />
-            <Line type="monotone" dataKey="ott" name="VI ottimistico" stroke="#a9b092" strokeDasharray="4 3" dot={false} />
+            <Line type="monotone" dataKey="vi" name="Mediana storica" stroke="#3f6b4f" strokeWidth={2} dot={false} />
+            <Line type="monotone" dataKey="prud" name="Fascia bassa" stroke="#a9b092" strokeDasharray="4 3" dot={false} />
+            <Line type="monotone" dataKey="ott" name="Fascia alta" stroke="#a9b092" strokeDasharray="4 3" dot={false} />
           </LineChart>
         )}
         {snapshots.length > 0 && (
           <div className="overflow-x-auto border-t border-surface-100">
             <table className="w-full min-w-[420px]">
-              <thead><tr><th className="table-th">Data</th><th className="table-th text-right">Prezzo</th><th className="table-th text-right">VI centrale</th><th className="table-th text-right">Margine</th><th className="table-th">Segnale</th></tr></thead>
+              <thead><tr><th className="table-th">Data</th><th className="table-th text-right">Prezzo</th><th className="table-th text-right">Mediana storica</th><th className="table-th text-right">Margine</th><th className="table-th">Segnale</th></tr></thead>
               <tbody>
                 {[...snapshots].reverse().slice(0, 8).map(s => (
                   <tr key={s.data}>

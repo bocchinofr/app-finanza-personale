@@ -33,6 +33,36 @@ async function prezzo(ticker: string) {
   }
 }
 
+
+// ───────────── prezzi storici (per la capitalizzazione a fine anno) ─────────────
+
+interface StoricoPrezzi { pts: { t: number; c: number }[]; splits: { t: number; f: number }[] }
+
+async function storicoPrezzi(ticker: string): Promise<StoricoPrezzi | null> {
+  const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=10y&events=split`, {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+  })
+  if (!res.ok) return null
+  const r = (await res.json())?.chart?.result?.[0]
+  const ts: number[] | undefined = r?.timestamp
+  const cl: (number | null)[] | undefined = r?.indicators?.quote?.[0]?.close
+  if (!ts || !cl) return null
+  const pts = ts.map((t, i) => ({ t, c: cl[i] as number })).filter(p => p.c != null && Number.isFinite(p.c))
+  const sp = (r?.events?.splits ?? {}) as Record<string, { date: number; numerator: number; denominator: number }>
+  const splits = Object.values(sp).map(x => ({ t: x.date, f: x.numerator / x.denominator })).filter(x => Number.isFinite(x.f) && x.f > 0)
+  return { pts, splits }
+}
+
+// Ultima chiusura entro la data, riportata al prezzo "come quotato allora" (Yahoo la restituisce rettificata per i frazionamenti)
+function prezzoNonRettificato(st: StoricoPrezzi, data: string): { px: number; giorno: string } | null {
+  const lim = new Date(data + 'T23:59:59Z').getTime() / 1000
+  let ultimo: { t: number; c: number } | null = null
+  for (const p of st.pts) { if (p.t <= lim) ultimo = p; else break }
+  if (!ultimo || lim - ultimo.t > 10 * 86400) return null
+  const fattore = st.splits.filter(x => x.t > ultimo!.t).reduce((a, x) => a * x.f, 1)
+  return { px: ultimo.c * fattore, giorno: new Date(ultimo.t * 1000).toISOString().slice(0, 10) }
+}
+
 // ───────────── SEC EDGAR ─────────────
 
 interface Fatto { start?: string; end: string; val: number; accn: string; fy?: number; fp?: string; form: string; filed: string }
@@ -167,6 +197,22 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
       fonte: 'SEC EDGAR — 10-K (XBRL)', aggiornato: oggi, valori, manuali: {}, origine,
     }
   })
+
+  // ── capitalizzazione a fine anno: prezzo di fine anno (non rettificato) × azioni in circolazione dalla copertina del 10-K di quell'anno
+  const copertine = (dei?.['EntityCommonStockSharesOutstanding']?.units?.shares ?? []).filter(x => x.form.startsWith('10-K'))
+  let storico: StoricoPrezzi | null = null
+  try { storico = await storicoPrezzi(tickerIn) } catch { storico = null }
+  if (!storico) avvisi.push('Prezzi storici non disponibili da Yahoo: la capitalizzazione a fine anno resta N/D (puoi inserirla a mano per avere i multipli storici).')
+  for (const per of periodi) {
+    if (!storico) break
+    const dopo = copertine.filter(x => giorni(per.fine, x.filed) > 0 && giorni(per.fine, x.filed) < 200).sort((a, b) => a.filed.localeCompare(b.filed))
+    const prima = dopo[0]
+    const pz = prezzoNonRettificato(storico, per.fine)
+    if (!prima || !pz) continue
+    const azioniCop = dopo.filter(x => x.accn === prima.accn).reduce((a, x) => a + x.val, 0)
+    per.valori.cap = (pz.px * azioniCop) / M
+    per.origine = { ...(per.origine ?? {}), cap: `Prezzo Yahoo del ${pz.giorno} (${pz.px.toFixed(2)}) × ${(azioniCop / M).toFixed(1)} mln azioni dalla copertina del 10-K` }
+  }
 
   // ── TTM: ultimo anno + cumulato corrente − cumulato dell'anno prima (dai 10-Q); bilancio dall'ultimo trimestre
   const ultimaFY = fini[fini.length - 1]

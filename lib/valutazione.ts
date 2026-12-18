@@ -13,6 +13,7 @@ export const SCENARI: { id: ScenId; label: string; corto: string }[] = [
   { id: 'ott', label: 'Fascia alta', corto: 'alta' },
 ]
 
+
 export const SETTORI: { value: Settore; label: string; nota: string; scegli: string; esempi: string }[] = [
   { value: 'industriale', label: 'Industriale / Tech', nota: 'Confronto con i multipli storici di utile, cassa libera e margine operativo.',
     scegli: 'Aziende che vendono prodotti o servizi e producono cassa: tecnologia, industria, beni di consumo, farmaceutica, energia, utility.', esempi: 'Apple, Microsoft, Nestlé, Enel' },

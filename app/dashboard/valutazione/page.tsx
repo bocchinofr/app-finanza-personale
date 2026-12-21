@@ -51,6 +51,7 @@ export default function ValutazionePage() {
   const [avvisiSec, setAvvisiSec] = useState<string[]>([])
   const [stato, setStato] = useState<'ok' | 'salvo' | 'errore'>('ok')
   const sporco = useRef(false)
+  const tentati = useRef<Set<string>>(new Set())   // un solo tentativo automatico per titolo a ogni apertura della pagina
 
   const elencoSalvati = useCallback(async (uid: string) => {
     const { data } = await supabase.from('valutazione_titoli').select('ticker, nome, settore').eq('user_id', uid).order('updated_at', { ascending: false }).limit(12)
@@ -84,13 +85,12 @@ export default function ValutazionePage() {
       ticker, nome: riga?.nome ?? null, settore, periodi: (riga?.periodi as Periodo[]) ?? [],
       ipotesi: completaIpotesi(riga?.ipotesi as Partial<Ipotesi> | null), soglie: completaSoglie(riga?.soglie as Partial<Soglie> | null), prezzo_manuale: riga?.prezzo_manuale ?? null,
     }
-    const oggi = new Date().toISOString().slice(0, 10)
     const sec = base.periodi.filter(p => p.fonte.includes('SEC'))
     const giorniFa = (d: string) => (Date.now() - new Date(d).getTime()) / 86400000
-    const senzaCap = !sec.some(p => p.tipo === 'FY' && p.valori.cap != null) && sec.every(p => p.aggiornato !== oggi)
+    const senzaCap = !sec.some(p => p.tipo === 'FY' && p.valori.cap != null) && !tentati.current.has(ticker)
     const soloManuali = base.periodi.length > 0 && sec.length === 0
     const borsaEstera = /\.[A-Z]{1,3}$/.test(ticker)
-    if (!soloManuali && !borsaEstera && (sec.length === 0 || sec.every(p => giorniFa(p.aggiornato) > 30) || senzaCap)) importaSec(base, true, !riga)
+    if (!soloManuali && !borsaEstera && (sec.length === 0 || sec.every(p => giorniFa(p.aggiornato) > 30) || senzaCap)) { tentati.current.add(ticker); importaSec(base, true, !riga) }
     try {
       const r = await fetch(`/api/valutazione?tipo=prezzo&ticker=${encodeURIComponent(ticker)}`)
       if (r.ok) {
@@ -191,9 +191,12 @@ export default function ValutazionePage() {
     const conc = concordanza(rif, prezzoOk).frase
     const passi = passiVerdetto(rif, esito, prezzoOk, merc.valuta, titolo.soglie, qual.mancanti.length, conc)
     const stats = multipliStorici(titolo.settore, titolo.periodi, ip)
-    const manca = cosaManca(qual, rif, prezzoOk != null)
+    const manca = [
+      ...cosaManca(qual, rif, prezzoOk != null),
+      ...avvisiSec.filter(a => a.startsWith('Capitalizzazione') || a.startsWith('Prezzi storici')).map(a => ({ voce: 'Diagnosi import', dove: a })),
+    ]
     return { p, merc, ip, misure, qual, rif, esito, salute, passi, conc, stats, manca }
-  }, [titolo, mercato])
+  }, [titolo, mercato, avvisiSec])
 
   async function salvaSnapshot() {
     if (!titolo || !userId || !calc) return

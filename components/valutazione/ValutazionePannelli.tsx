@@ -36,7 +36,7 @@ export function FonteStrip({ mercato, periodo, ip, onScheda }: { mercato: Mercat
           <p className="text-gray-800">
             {mercato?.prezzo != null
               ? <>{mercato.manuale ? 'Inserito a mano' : mercato.fonte} · <span className="font-mono">{mercato.valuta || '—'}</span> · {dataIt(mercato.aggiornato)}</>
-              : <span className="text-amber-700">Non disponibile: inseriscilo a mano nelle Impostazioni</span>}
+              : <span className="text-amber-700">Non disponibile: inseriscilo a mano in Avanzate</span>}
           </p>
         </div>
         <div className="rounded-lg bg-surface-50 border border-surface-100 px-3 py-2">
@@ -51,7 +51,7 @@ export function FonteStrip({ mercato, periodo, ip, onScheda }: { mercato: Mercat
       {diverse && (
         <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
           Il bilancio è in {periodo!.valuta} e il prezzo in {mercato!.valuta}. {ip.cambio === 1
-            ? 'Imposta il cambio nelle Impostazioni (quanti ' + mercato!.valuta + ' per 1 ' + periodo!.valuta + '): finché è 1 non genero il segnale.'
+            ? 'Imposta il cambio in Avanzate (quanti ' + mercato!.valuta + ' per 1 ' + periodo!.valuta + '): finché è 1 non genero il segnale.'
             : `Uso un cambio di ${fmtN(ip.cambio, 4)} ${mercato!.valuta} per 1 ${periodo!.valuta} (inserito da te).`}
         </div>
       )}
@@ -122,9 +122,10 @@ function statoGruppo(lista: Indicatore[]): 'ok' | 'warn' | 'ko' | 'nd' {
   return m >= 0.75 ? 'ok' : m >= 0.5 ? 'warn' : 'ko'
 }
 
-export function TabSintesi({ salute, esito, rif, misure, qual, mercato, passi, conc, onVai, onImpostazioni, onScheda }: {
+export function TabSintesi({ salute, esito, rif, misure, qual, mercato, passi, conc, manca, importando, onVai, onImpostazioni, onScheda }: {
   salute: GiudizioSalute; esito: Esito; rif: Riferimento; misure: Misura[]; qual: Qualita; mercato: Mercato | null
   passi: { titolo: string; testo: string }[]; conc: string | null
+  manca: { voce: string; dove: string }[]; importando: boolean
   onVai: (t: string) => void; onImpostazioni: () => void; onScheda: () => void
 }) {
   const [aperto, setAperto] = useState<'passi' | 'numeri' | 'attenzioni' | null>(null)
@@ -176,7 +177,10 @@ export function TabSintesi({ salute, esito, rif, misure, qual, mercato, passi, c
               <p>Verde vale 1, ambra 0,5, rosso 0; la media dà il giudizio (≥ 75% solida, ≥ 50% discreta, sotto debole). È indipendente dal prezzo.</p>
             </InfoBox>
           </div>
-          <p className="num-display text-3xl font-semibold">{salute.titolo}</p>
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <p className="num-display text-3xl font-semibold">{salute.titolo}</p>
+            {salute.affidabilita && <span className="rounded-full bg-white/70 px-2 py-0.5 text-[11px] text-gray-600" title={`Calcolata su ${salute.nValutati} indicatori`}>affidabilità {salute.affidabilita}</span>}
+          </div>
           <p className="text-sm">{salute.punteggio == null ? salute.nota : `${salute.forti.length ? salute.forti.length + ' punti di forza' : 'Nessun punto di forza netto'}${salute.deboli.length ? ` e ${salute.deboli.length} da osservare` : ''}.`}</p>
           <div className="flex flex-wrap gap-1.5 pt-1">
             {gruppi.filter(([, l]) => l.length > 0).map(([n, l]) => (
@@ -191,6 +195,20 @@ export function TabSintesi({ salute, esito, rif, misure, qual, mercato, passi, c
           </div>
         </section>
       </div>
+
+      {importando && <p className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-[13px] text-gray-600">Sto leggendo i bilanci dalla SEC e i prezzi di fine anno da Yahoo…</p>}
+      {!importando && manca.length > 0 && (
+        <section className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
+          <p className="font-medium">Cosa manca ({manca.length})</p>
+          <ul className="mt-1 space-y-0.5">
+            {manca.slice(0, 3).map(m => <li key={m.voce}><strong>{m.voce}</strong> <span className="text-amber-800/80">— {m.dove}</span></li>)}
+          </ul>
+          <div className="mt-1.5 flex items-center gap-3 text-[12px] font-medium">
+            {manca.length > 3 && <button onClick={() => setAperto('attenzioni')} className="underline underline-offset-2">Vedi tutto</button>}
+            <button onClick={onScheda} className="underline underline-offset-2">Apri scheda dati</button>
+          </div>
+        </section>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <KpiCard label="Prezzo" color="#4a6fa1" value={fmtMisura(prezzo, 'px', v)} delta={null}
@@ -218,8 +236,14 @@ export function TabSintesi({ salute, esito, rif, misure, qual, mercato, passi, c
         </ol>
       </Drawer>
       <Drawer open={aperto === 'attenzioni'} onClose={() => setAperto(null)} variant="center" title="Da tenere presente">
+        {manca.length > 0 && (
+          <div className="mb-4 space-y-1.5 text-sm text-gray-700">
+            <p className="font-medium text-gray-900">Cosa manca e dove trovarlo</p>
+            <ul className="list-disc pl-5 space-y-1">{manca.map(m => <li key={m.voce}><strong>{m.voce}</strong>: {m.dove}</li>)}</ul>
+          </div>
+        )}
         <ul className="space-y-2 text-sm text-gray-700 list-disc pl-5">{attenzioni.map((a, i) => <li key={i}>{a}</li>)}</ul>
-        <button onClick={() => { setAperto(null); onImpostazioni() }} className="btn-secondary mt-4">Apri le impostazioni</button>
+        <button onClick={() => { setAperto(null); onImpostazioni() }} className="btn-secondary mt-4">Apri Avanzate</button>
       </Drawer>
       <Drawer open={aperto === 'numeri'} onClose={() => setAperto(null)} title="Numeri chiave" subtitle="Clicca un nome per la spiegazione">
         <div className="space-y-5">
@@ -279,7 +303,7 @@ export function TabValutazione({ rif, misure, esito, mercato, conc, onScheda, on
       <section className="card !p-0 overflow-hidden">
         <header className="flex items-center gap-2 px-4 py-3 border-b border-surface-100">
           <h2 className="num-display text-base font-semibold text-gray-900 flex-1">Oggi contro la sua storia</h2>
-          <button onClick={onImpostazioni} className="btn-secondary !py-1.5 !text-[12px]">Impostazioni</button>
+          <button onClick={onImpostazioni} className="btn-secondary !py-1.5 !text-[12px]">Avanzate</button>
           <InfoBox title="Come si legge">
             <p>Per ogni <strong>multiplo</strong> (es. P/E = quanti anni di utile paghi) vedi quello di <strong>oggi</strong> e quello che il mercato ha pagato <strong>negli anni passati</strong> per la stessa azienda.</p>
             <p>Nella barra: la fascia verde è il range normale (dal 25° al 75° percentile), la tacca verde scura la mediana, la linea nera il valore di oggi. Linea a sinistra della fascia = costa meno del solito.</p>
@@ -390,7 +414,7 @@ export function TabQualita({ q, settore, onScheda }: { q: Qualita; settore: Sett
         <div className="flex-1 min-w-[220px]">
           <p className="num-display text-base font-semibold text-gray-900">Salute sommaria</p>
           <p className="text-[12px] text-gray-500">
-            {valutati === 0 ? 'Dati insufficienti per un giudizio.' : `${n('ok')} indicatori buoni, ${n('warn')} da osservare, ${n('ko')} deboli su ${valutati} valutabili. Soglie modificabili nelle Impostazioni.`}
+            {valutati === 0 ? 'Dati insufficienti per un giudizio.' : `${n('ok')} indicatori buoni, ${n('warn')} da osservare, ${n('ko')} deboli su ${valutati} valutabili. Soglie modificabili in Avanzate.`}
           </p>
         </div>
         <div className="flex items-center gap-3 text-[12px] text-gray-600">
@@ -401,7 +425,7 @@ export function TabQualita({ q, settore, onScheda }: { q: Qualita; settore: Sett
         </div>
         <InfoBox title="Come si legge">
           <p>Qui si misura <strong>quanto è buona l&apos;azienda</strong>, a prescindere dal prezzo: un&apos;ottima azienda può essere cara e una mediocre economica.</p>
-          <p>Ogni indicatore ha un <strong>semaforo</strong>: verde = buono, ambra = da osservare, rosso = debole. Le soglie sono scritte sotto ogni riga e le puoi cambiare nelle Impostazioni (Avanzate). Clicca il nome per sapere cos&apos;è e da dove deriva.</p>
+          <p>Ogni indicatore ha un <strong>semaforo</strong>: verde = buono, ambra = da osservare, rosso = debole. Le soglie sono scritte sotto ogni riga e le puoi cambiare in Avanzate (Avanzate). Clicca il nome per sapere cos&apos;è e da dove deriva.</p>
           <p>Si guardano quattro cose: <strong>redditività</strong> (quanto guadagna), <strong>crescita</strong>, <strong>solidità</strong> (quanto debito ha) e <strong>cassa</strong> (quanta ne produce). Gli indicatori cambiano col settore ({settore}).</p>
         </InfoBox>
       </section>

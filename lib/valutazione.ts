@@ -66,7 +66,7 @@ export const CAMPI_CHIAVE: Record<Settore, Campo[]> = {
   industriale: ['ricavi', 'ebit', 'ammortamenti', 'utile_netto', 'cfo', 'capex', 'cassa', 'debito', 'patrimonio', 'azioni'],
   banca: ['utile_netto', 'patrimonio', 'tbv', 'azioni'],
   assicurazione: ['utile_netto', 'patrimonio', 'azioni'],
-  holding: ['patrimonio', 'nav', 'azioni'],
+  holding: ['patrimonio', 'azioni'],
   reit: ['affo', 'nav', 'debito', 'cassa', 'azioni'],
 }
 
@@ -219,7 +219,7 @@ const SOGLIE_DEF: Record<string, { verde: number; ambra: number; dir: '>=' | '<=
   roe: { verde: 15, ambra: 8, dir: '>=' }, roic: { verde: 12, ambra: 7, dir: '>=' },
   rote: { verde: 12, ambra: 7, dir: '>=' },
   mop: { verde: 15, ambra: 8, dir: '>=' }, mfcf: { verde: 10, ambra: 4, dir: '>=' },
-  crRicavi: { verde: 6, ambra: 2, dir: '>=' }, crEps: { verde: 8, ambra: 2, dir: '>=' },
+  crRicavi: { verde: 6, ambra: 2, dir: '>=' }, crEps: { verde: 8, ambra: 2, dir: '>=' }, crPat: { verde: 7, ambra: 3, dir: '>=' },
   dnEbitda: { verde: 2, ambra: 3.5, dir: '<=' }, copInt: { verde: 8, ambra: 3, dir: '>=' },
   cet1: { verde: 13, ambra: 10, dir: '>=' }, npl: { verde: 3, ambra: 6, dir: '<=' }, costInc: { verde: 55, ambra: 65, dir: '<=' },
   combined: { verde: 95, ambra: 100, dir: '<=' }, solv: { verde: 180, ambra: 150, dir: '>=' },
@@ -281,6 +281,10 @@ export function calcolaQualita(settore: Settore, periodi: Periodo[], ip: Ipotesi
     const lab = `${a.etichetta}→${b.etichetta}`
     cre.push(mk('crRicavi', `Ricavi, CAGR ${lab}`, cagr(val(a, 'ricavi'), val(b, 'ricavi'), n), 'pct', 'Tasso annuo composto tra primo e ultimo anno', 'Servono ricavi positivi in almeno due anni'))
     cre.push(mk('crEps', `EPS, CAGR ${lab}`, cagr(epsDi(a), epsDi(b), n), 'pct', 'Tasso annuo composto dell\'EPS', 'Servono EPS positivi in almeno due anni'))
+    if (settore === 'holding' || settore === 'assicurazione' || settore === 'banca') {
+      const bv = (x: Periodo) => div(val(x, 'patrimonio'), val(x, 'azioni'))
+      cre.push(mk('crPat', `Patrimonio per azione, CAGR ${lab}`, cagr(bv(a), bv(b), n), 'pct', 'Tasso annuo composto del patrimonio netto per azione', 'Servono patrimonio e azioni in almeno due anni'))
+    }
   } else {
     cre.push(mk('crRicavi', 'Ricavi, CAGR', null, 'pct', 'Tasso annuo composto', 'Servono almeno due bilanci annuali'))
     cre.push(mk('crEps', 'EPS, CAGR', null, 'pct', 'Tasso annuo composto', 'Servono almeno due bilanci annuali'))
@@ -451,7 +455,7 @@ export function calcolaEsito(vi: Record<ScenId, number | null>, prezzo: number |
   const mos = {} as Record<ScenId, number | null>
   SCENARI.forEach(({ id }) => { const v = vi[id]; mos[id] = v != null && v > 0 && prezzo != null ? ((v - prezzo) / v) * 100 : null })
   if (mos.cent == null) {
-    return { mos, segnale: 'nd', titolo: 'Valutazione non disponibile', motivazione: ['Mancano il prezzo o i multipli storici: completa la scheda dati (servono almeno 3 anni) o scegli un multiplo di riferimento nelle Impostazioni. Nessun segnale viene dedotto.'] }
+    return { mos, segnale: 'nd', titolo: 'Valutazione non disponibile', motivazione: ['Mancano il prezzo o i multipli storici: completa la scheda dati (servono almeno 3 anni) o scegli un multiplo di riferimento in Avanzate. Nessun segnale viene dedotto.'] }
   }
   const m = mos.cent
   const segnale: Segnale = m >= soglie.sotto ? 'sotto' : m <= soglie.sopra ? 'sopra' : 'corretta'
@@ -537,6 +541,7 @@ export const GLOSSARIO: Record<string, Voce> = {
   mop: { nome: 'Margine operativo', cosa: 'Quanto resta di ogni 1 di ricavi dopo i costi dell\'attività.', come: 'Utile operativo (EBIT) ÷ ricavi.', lettura: 'Più alto = più forza nei prezzi. Guarda soprattutto se sale o scende negli anni.' },
   mebitda: { nome: 'Margine EBITDA', cosa: 'Come il margine operativo, prima degli ammortamenti.', come: '(EBIT + ammortamenti) ÷ ricavi.', lettura: 'Utile per confrontare aziende con molti investimenti.' },
   mnet: { nome: 'Margine netto', cosa: 'Quanto resta di ogni 1 di ricavi come utile finale.', come: 'Utile netto ÷ ricavi.', lettura: 'Più alto = meglio, ma cambia molto da settore a settore.' },
+  crPat: { nome: 'Crescita del patrimonio per azione', cosa: 'Di quanto cresce ogni anno il patrimonio netto che spetta a ogni azione.', come: 'Patrimonio netto ÷ azioni, tasso annuo composto tra primo e ultimo bilancio.', lettura: 'È il metro classico per holding, assicurazioni e banche: sopra 7% buona, 3–7% moderata, sotto 3% debole.' },
   crRicavi: { nome: 'Crescita dei ricavi (CAGR)', cosa: 'Di quanto crescono in media i ricavi ogni anno.', come: 'Tasso annuo composto tra il primo e l\'ultimo bilancio annuale salvato.', lettura: 'Sopra 6% buona, 2–6% moderata, sotto 2% debole.' },
   crEps: { nome: 'Crescita dell\'utile per azione (CAGR)', cosa: 'Di quanto cresce in media ogni anno l\'utile che spetta a ogni azione.', come: 'Tasso annuo composto dell\'EPS tra primo e ultimo anno.', lettura: 'Sopra 8% buona. Più importante dei ricavi per chi possiede azioni.' },
   dnEbitda: { nome: 'Debito netto / EBITDA', cosa: 'In quanti anni di margine operativo lordo l\'azienda ripagherebbe il suo debito netto.', come: '(Debito finanziario − cassa) ÷ (EBIT + ammortamenti).', lettura: 'Sotto 2 solido, tra 2 e 3,5 da osservare, sopra 3,5 elevato. Negativo = più cassa che debito.' },
@@ -556,21 +561,22 @@ export const GLOSSARIO: Record<string, Voce> = {
   eps: { nome: 'EPS (utile per azione)', cosa: 'Utile dell\'anno diviso il numero di azioni.', come: 'Utile netto diluito ÷ azioni.', lettura: 'Se cresce, ogni azione vale di più. Calcolo diluito = considera anche le azioni che potrebbero essere create.' },
   // valore intrinseco
   // ipotesi
-  salute: { nome: 'Giudizio di salute', cosa: 'Sintesi dei semafori di qualità: redditività, crescita, solidità e cassa.', come: 'Ogni indicatore vale 1 se verde, 0,5 se ambra, 0 se rosso. Si fa la media: ≥ 75% Solida, ≥ 50% Discreta, sotto 50% Debole. Servono almeno 3 indicatori valutabili.', lettura: 'È un controllo rapido con soglie visibili, non un voto assoluto. Puoi cambiare le soglie nelle Impostazioni.' },
+  salute: { nome: 'Giudizio di salute', cosa: 'Sintesi dei semafori di qualità: redditività, crescita, solidità e cassa.', come: 'Ogni indicatore vale 1 se verde, 0,5 se ambra, 0 se rosso. Si fa la media: ≥ 75% Solida, ≥ 50% Discreta, sotto 50% Debole. Con pochi indicatori disponibili il giudizio resta, ma l\'affidabilità è segnalata come media o bassa.', lettura: 'È un controllo rapido con soglie visibili, non un voto assoluto. Puoi cambiare le soglie in Avanzate.' },
 }
 
 // ───────────── giudizio di salute ─────────────
 
-export interface GiudizioSalute { livello: 'solida' | 'discreta' | 'debole' | 'nd'; titolo: string; punteggio: number | null; forti: string[]; deboli: string[]; nota: string }
+export interface GiudizioSalute { livello: 'solida' | 'discreta' | 'debole' | 'nd'; titolo: string; punteggio: number | null; forti: string[]; deboli: string[]; nota: string; affidabilita: 'alta' | 'media' | 'bassa' | null; nValutati: number }
 const CRITICI = new Set(['dnEbitda', 'copInt', 'cet1', 'combined', 'solv', 'payoutAffo', 'npl'])
 
 export function giudizioSalute(q: Qualita): GiudizioSalute {
   const tutti = [...q.redditivita, ...q.crescita, ...q.solidita, ...q.cassa]
   const val = tutti.filter(i => i.stato === 'ok' || i.stato === 'warn' || i.stato === 'ko')
-  if (val.length < 3) return { livello: 'nd', titolo: 'Dati insufficienti', punteggio: null, forti: [], deboli: [], nota: `Servono almeno 3 indicatori valutabili (ora ${val.length}). Completa la scheda dati.` }
+  if (val.length < 1) return { livello: 'nd', titolo: 'Dati insufficienti', punteggio: null, forti: [], deboli: [], nota: 'Nessun indicatore calcolabile: i dati del bilancio non sono ancora disponibili.', affidabilita: null, nValutati: 0 }
+  const affidabilita: GiudizioSalute['affidabilita'] = val.length >= 6 ? 'alta' : val.length >= 3 ? 'media' : 'bassa'
   const pts = val.reduce((a, i) => a + (i.stato === 'ok' ? 1 : i.stato === 'warn' ? 0.5 : 0), 0) / val.length
   let livello: GiudizioSalute['livello'] = pts >= 0.75 ? 'solida' : pts >= 0.5 ? 'discreta' : 'debole'
-  let nota = `Punteggio ${Math.round(pts * 100)}% su ${val.length} indicatori (verde = 1, ambra = 0,5, rosso = 0).`
+  let nota = `Punteggio ${Math.round(pts * 100)}% su ${val.length} indicatori (verde = 1, ambra = 0,5, rosso = 0).${affidabilita === 'bassa' ? ' Pochi indicatori disponibili: giudizio indicativo.' : ''}`
   const critico = val.find(i => i.stato === 'ko' && CRITICI.has(i.key))
   if (livello === 'solida' && critico) { livello = 'discreta'; nota += ` Declassata a "discreta" perché "${critico.label}" è debole, e riguarda la solidità finanziaria.` }
   const frase = (i: Indicatore) => `${i.label}: ${fmtMisura(i.valore, i.fmt)}`
@@ -578,7 +584,7 @@ export function giudizioSalute(q: Qualita): GiudizioSalute {
     livello, titolo: livello === 'solida' ? 'Solida' : livello === 'discreta' ? 'Discreta' : 'Debole', punteggio: pts,
     forti: val.filter(i => i.stato === 'ok').slice(0, 3).map(frase),
     deboli: [...val.filter(i => i.stato === 'ko'), ...val.filter(i => i.stato === 'warn')].slice(0, 3).map(i => `${frase(i)}${i.stato === 'ko' ? ' (debole)' : ' (da osservare)'}`),
-    nota,
+    nota, affidabilita, nValutati: val.length,
   }
 }
 
@@ -611,4 +617,24 @@ export function passiVerdetto(rif: Riferimento, esito: Esito, prezzo: number | n
   att.push('I multipli storici sono un buon riferimento solo se l\'azienda non è cambiata molto; per le aziende cicliche un multiplo basso al picco degli utili può ingannare.')
   passi.push({ titolo: '5. Quanto fidarsi', testo: att.join(' ') })
   return passi
+}
+
+
+// ───────────── cosa manca e dove trovarlo ─────────────
+
+export function cosaManca(q: Qualita, rif: Riferimento, prezzoOk: boolean): { voce: string; dove: string }[] {
+  const out: { voce: string; dove: string }[] = []
+  if (!prezzoOk) out.push({ voce: 'Prezzo di oggi', dove: 'Yahoo Finance (si inserisce in Avanzate se non si carica)' })
+  q.mancanti.forEach(c => {
+    const def = CAMPI.find(x => x.key === c)
+    const dove = c === 'nav' || c === 'affo' || c === 'tbv' || c === 'cet1' || c === 'npl' || c === 'cost_income' || c === 'combined_ratio' || c === 'solvency'
+      ? 'Relazione annuale o presentazione risultati (sito investor relations della società)'
+      : c === 'cap' ? 'Prezzo di fine anno (Yahoo Finance, storico) × azioni in circolazione'
+      : 'Bilancio annuale: 10-K su sec.gov per i titoli USA; per gli altri mercati relazione finanziaria annuale o scheda titolo su Borsa Italiana / sito della società'
+    out.push({ voce: def?.label ?? c, dove })
+  })
+  if (rif.metodi.length > 0 && rif.metodi.every(m => m.fonte === 'nd')) {
+    out.push({ voce: 'Storia dei multipli (servono 3 anni)', dove: 'Capitalizzazione a fine anno per almeno 3 bilanci: per i titoli USA si importa da sola, altrimenti si inserisce nella Scheda dati' })
+  }
+  return out
 }

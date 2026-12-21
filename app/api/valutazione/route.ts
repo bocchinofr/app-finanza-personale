@@ -4,7 +4,7 @@
 // I dati importati vengono salvati dal client nel DB: l'analisi non dipende da un collegamento live.
 import { NextRequest, NextResponse } from 'next/server'
 import { TICKER_VALIDO, nonAutorizzato, utenteCorrente } from '@/lib/apiAuth'
-import type { Campo, Periodo } from '@/lib/valutazione'
+import type { Campo, Periodo, Settore } from '@/lib/valutazione'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -121,10 +121,23 @@ function perFine(pts: Pt[], spec: Spec, ok: (p: Pt) => boolean): Map<string, Pt>
 const annuale = (p: Pt) => p.form.startsWith('10-K') && !!p.start && giorni(p.start, p.end) > 330 && giorni(p.start, p.end) < 400
 const istante10K = (p: Pt) => p.form.startsWith('10-K') && !p.start
 
+// Settore suggerito dal codice SIC della SEC (si può sempre cambiare). Berkshire Hathaway è una holding anche se il suo SIC è assicurativo.
+function settoreDaSic(sic: number, cik: number): Settore | null {
+  if (cik === 1067983) return 'holding'
+  if (!Number.isFinite(sic)) return null
+  if (sic >= 6020 && sic <= 6036) return 'banca'
+  if (sic >= 6300 && sic <= 6399) return 'assicurazione'
+  if (sic === 6798) return 'reit'
+  if (sic === 6719) return 'holding'
+  return 'industriale'
+}
+
 interface RisultatoSec {
   nome: string; cik: string
   periodi: Periodo[]
   avvisi: string[]
+  classi: string[]
+  settore: Settore | null
 }
 
 function debitoDi(us: Parameters<typeof fatti>[0], fine: string, modulo: (p: Pt) => boolean): { val: number; origine: string } | null {
@@ -154,6 +167,28 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
   if (!trovato) return { errore: `Ticker ${tickerIn} non presente negli archivi SEC (società non USA?): usa la scheda manuale.` }
   const cik = String(trovato.cik_str).padStart(10, '0')
 
+  // più classi della stessa società (es. BRK-A / BRK-B): stesso codice SEC. Si valuta la società intera.
+  const NON_ORDINARIE = /-(P[A-Z]?|W[A-Z]?|U|R)$/
+  const classi = [...new Set(lista.filter(x => x.cik_str === trovato.cik_str && !NON_ORDINARIE.test(x.ticker.toUpperCase())).map(x => x.ticker.toUpperCase()))].slice(0, 4)
+  let rifTicker = tickerIn.toUpperCase()   // classe in cui sono espresse le azioni medie del bilancio
+  let fattore = 1                          // quante azioni della classe digitata valgono una azione della classe di riferimento
+  if (classi.length > 1) {
+    const px: Record<string, number> = {}
+    await Promise.all(classi.map(async c => { try { const q = await prezzo(c); if (q) px[c] = q.prezzo } catch { /* classe senza quotazione */ } }))
+    const mio = px[tickerIn.toUpperCase()] ?? px[t]
+    const alta = Object.entries(px).sort((a, b) => b[1] - a[1])[0]
+    if (mio && alta && alta[1] / mio > 5) {
+      const r = alta[1] / mio, ri = Math.round(r)
+      rifTicker = alta[0]
+      fattore = Math.abs(r - ri) / ri < 0.03 ? ri : r
+    }
+  }
+  let settoreSuggerito: Settore | null = null
+  try {
+    const sub = await fetch(`https://data.sec.gov/submissions/CIK${cik}.json`, { headers })
+    if (sub.ok) settoreSuggerito = settoreDaSic(Number((await sub.json())?.sic), trovato.cik_str)
+  } catch { settoreSuggerito = null }
+
   const r = await fetch(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, { headers })
   if (!r.ok) return { errore: 'Dati XBRL non disponibili per questa società: usa la scheda manuale.' }
   const json = (await r.json()) as { entityName?: string; facts?: Fatti }
@@ -166,7 +201,8 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
   // ── bilanci annuali (ultimi 5)
   const serieFlussi = Object.fromEntries((Object.entries(FLUSSI) as [Campo, Spec][]).map(([c, sp]) => [c, perFine(fatti(us, sp), sp, annuale)])) as Record<string, Map<string, Pt>>
   const serieIstanti = Object.fromEntries((Object.entries(ISTANTI) as [Campo, Spec][]).map(([c, sp]) => [c, perFine(fatti(us, sp), sp, istante10K)])) as Record<string, Map<string, Pt>>
-  const azioniFY = perFine(fatti(us, [{ tag: 'WeightedAverageNumberOfDilutedSharesOutstanding', unit: 'shares' }]), [{ tag: 'WeightedAverageNumberOfDilutedSharesOutstanding', unit: 'shares' }], annuale)
+  const AZ_SPEC: Spec = ['WeightedAverageNumberOfDilutedSharesOutstanding', 'WeightedAverageNumberOfSharesOutstandingBasicAndDiluted', 'WeightedAverageNumberOfSharesOutstandingBasic'].map(t => ({ tag: t, unit: 'shares' }))
+  const azioniFY = perFine(fatti(us, AZ_SPEC), AZ_SPEC, annuale)
 
   const fineAnni = [...(serieFlussi.ricavi?.keys() ?? []), ...(serieFlussi.utile_netto?.keys() ?? []), ...(serieFlussi.cfo?.keys() ?? [])]
   const fini = [...new Set(fineAnni)].sort().slice(-5)
@@ -190,7 +226,8 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
     const d = debitoDi(us, fine, istante10K)
     metti('debito', d ? d.val / M : null, d ? `${d.origine} · 10-K` : '')
     const az = azioniFY.get(fine)
-    metti('azioni', az ? az.val / M : null, az ? `${az.tag} · ${az.form} dep. ${az.filed}` : '')
+    metti('azioni', az ? (az.val * fattore) / M : null, az ? `${az.tag} · ${az.form} dep. ${az.filed}${fattore > 1 ? ` · riportate alla classe ${tickerIn.toUpperCase()} (1 ${rifTicker} = ${fattore.toLocaleString('it-IT', { maximumFractionDigits: 0 })})` : ''}` : '')
+    if (fattore > 1) { valori.eps = null; valori.dps = null; delete origine.eps; delete origine.dps }   // sono riferiti alla classe di riferimento: si ricalcolano da utile e azioni
     const anno = Number(fine.slice(0, 4))
     return {
       id: `FY${fine.slice(0, 4)}`, etichetta: `FY${anno}`, tipo: 'FY', fine, valuta: 'USD',
@@ -201,17 +238,30 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
   // ── capitalizzazione a fine anno: prezzo di fine anno (non rettificato) × azioni in circolazione dalla copertina del 10-K di quell'anno
   const copertine = (dei?.['EntityCommonStockSharesOutstanding']?.units?.shares ?? []).filter(x => x.form.startsWith('10-K'))
   let storico: StoricoPrezzi | null = null
-  try { storico = await storicoPrezzi(tickerIn) } catch { storico = null }
+  try { storico = await storicoPrezzi(rifTicker) } catch { storico = null }
   if (!storico) avvisi.push('Prezzi storici non disponibili da Yahoo: la capitalizzazione a fine anno resta N/D (puoi inserirla a mano per avere i multipli storici).')
   for (const per of periodi) {
     if (!storico) break
+    const pz = prezzoNonRettificato(storico, per.fine)
+    if (!pz) continue
+    const azMedie = azioniFY.get(per.fine)
+    if (fattore > 1) {
+      // società con classi di valore molto diverso: azioni medie (nella classe di riferimento) × prezzo della classe di riferimento
+      if (!azMedie) continue
+      per.valori.cap = (pz.px * azMedie.val) / M
+      per.origine = { ...(per.origine ?? {}), cap: `Prezzo ${rifTicker} del ${pz.giorno} (${pz.px.toFixed(2)}) × ${(azMedie.val / M).toFixed(2)} mln azioni medie (equivalenti ${rifTicker})` }
+      continue
+    }
     const dopo = copertine.filter(x => giorni(per.fine, x.filed) > 0 && giorni(per.fine, x.filed) < 200).sort((a, b) => a.filed.localeCompare(b.filed))
     const prima = dopo[0]
-    const pz = prezzoNonRettificato(storico, per.fine)
-    if (!prima || !pz) continue
-    const azioniCop = dopo.filter(x => x.accn === prima.accn).reduce((a, x) => a + x.val, 0)
-    per.valori.cap = (pz.px * azioniCop) / M
-    per.origine = { ...(per.origine ?? {}), cap: `Prezzo Yahoo del ${pz.giorno} (${pz.px.toFixed(2)}) × ${(azioniCop / M).toFixed(1)} mln azioni dalla copertina del 10-K` }
+    if (prima) {
+      const azioniCop = dopo.filter(x => x.accn === prima.accn).reduce((a, x) => a + x.val, 0)
+      per.valori.cap = (pz.px * azioniCop) / M
+      per.origine = { ...(per.origine ?? {}), cap: `Prezzo Yahoo del ${pz.giorno} (${pz.px.toFixed(2)}) × ${(azioniCop / M).toFixed(1)} mln azioni dalla copertina del 10-K` }
+    } else if (azMedie) {
+      per.valori.cap = (pz.px * azMedie.val) / M
+      per.origine = { ...(per.origine ?? {}), cap: `Prezzo Yahoo del ${pz.giorno} (${pz.px.toFixed(2)}) × ${(azMedie.val / M).toFixed(1)} mln azioni medie dell'anno (copertina del 10-K non disponibile)` }
+    }
   }
 
   // ── TTM: ultimo anno + cumulato corrente − cumulato dell'anno prima (dai 10-Q); bilancio dall'ultimo trimestre
@@ -261,22 +311,38 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
     periodi.push({ id: 'TTM', etichetta: `TTM a ${fineQ}`, tipo: 'TTM', fine: fineQ, valuta: 'USD', fonte: 'SEC EDGAR — 10-K + 10-Q (XBRL)', aggiornato: oggi, valori, manuali: {}, origine })
   }
 
-  // ── azioni in circolazione (copertina dell'ultimo deposito): serve per la market cap
+  // ── azioni in circolazione oggi: serve per la market cap
+  const target = periodi[periodi.length - 1]
   const sh = dei?.['EntityCommonStockSharesOutstanding']?.units?.shares
-  if (sh && sh.length) {
-    const ultimo = [...sh].sort((a, b) => b.filed.localeCompare(a.filed) || b.end.localeCompare(a.end))
-    // più classi azionarie: somma i valori dichiarati nello stesso deposito
-    const stessoDep = ultimo.filter(x => x.accn === ultimo[0].accn && x.end === ultimo[0].end)
-    const tot = stessoDep.reduce((a, x) => a + x.val, 0)
-    const target = periodi[periodi.length - 1]
-    target.valori.azioni = tot / M
-    target.origine = { ...(target.origine ?? {}), azioni: `Azioni in circolazione (copertina ${ultimo[0].form}, ${ultimo[0].end})` }
-    if (stessoDep.length > 1) avvisi.push('La società ha più classi di azioni: ho sommato quelle dichiarate nel deposito. Verifica il totale.')
+  const ultimaMedia = () => {
+    const tutte = fatti(us, AZ_SPEC).filter(p => p.start && giorni(p.start, p.end) > 60).sort((x, y) => y.end.localeCompare(x.end) || x.filed.localeCompare(y.filed) * -1)
+    return tutte[0] ?? null
   }
+  if (fattore > 1) {
+    const u = ultimaMedia()
+    if (u) {
+      target.valori.azioni = (u.val * fattore) / M
+      target.origine = { ...(target.origine ?? {}), azioni: `Azioni medie ${u.end} (${u.form}) equivalenti ${rifTicker}, riportate alla classe ${tickerIn.toUpperCase()}` }
+    }
+  } else if (sh && sh.length) {
+    const ultimo = [...sh].sort((x, y) => y.filed.localeCompare(x.filed) || y.end.localeCompare(x.end))
+    // più classi azionarie di valore simile: somma i valori dichiarati nello stesso deposito
+    const stessoDep = ultimo.filter(x => x.accn === ultimo[0].accn && x.end === ultimo[0].end)
+    target.valori.azioni = stessoDep.reduce((acc, x) => acc + x.val, 0) / M
+    target.origine = { ...(target.origine ?? {}), azioni: `Azioni in circolazione (copertina ${ultimo[0].form}, ${ultimo[0].end})` }
+    if (stessoDep.length > 1) avvisi.push('La società ha più classi di azioni di valore simile: ho sommato quelle dichiarate nel deposito.')
+  } else {
+    const u = ultimaMedia()
+    if (u) {
+      target.valori.azioni = u.val / M
+      target.origine = { ...(target.origine ?? {}), azioni: `Azioni medie ${u.end} (${u.form}): copertina non disponibile` }
+    }
+  }
+  if (fattore > 1) avvisi.push(`Società con più classi (${classi.join(', ')}): valuto l'intera società e riporto i valori per azione alla classe ${tickerIn.toUpperCase()} (1 ${rifTicker} = ${fattore.toLocaleString('it-IT', { maximumFractionDigits: 0 })} ${tickerIn.toUpperCase()}). Il verdetto è lo stesso per ogni classe.`)
 
   avvisi.push('Debito finanziario: somma delle voci XBRL disponibili, leasing operativi esclusi. Verifica sul 10-K se serve precisione.')
   avvisi.push('Dividendi, EPS e altre voci non presenti nel bilancio restano N/D: puoi completarli a mano nella scheda.')
-  return { nome: json.entityName ?? trovato.title, cik, periodi, avvisi }
+  return { nome: json.entityName ?? trovato.title, cik, periodi, avvisi, classi, settore: settoreSuggerito }
 }
 
 export async function GET(req: NextRequest) {

@@ -14,7 +14,7 @@ import {
 import { ImpostazioniPannello, SchedaDati } from '@/components/valutazione/ValutazioneInput'
 import {
   Esito, Ipotesi, Periodo, Settore, SETTORI, Soglie,
-  calcolaEsito, calcolaQualita, calcolaRiferimento, calcolaValutazione, concordanza, defaultIpotesi, defaultSoglie, giudizioSalute, multipliStorici, passiVerdetto, periodoRif, serieStorica,
+  calcolaEsito, calcolaQualita, calcolaRiferimento, calcolaValutazione, concordanza, cosaManca, defaultIpotesi, defaultSoglie, giudizioSalute, multipliStorici, passiVerdetto, periodoRif, serieStorica,
 } from '@/lib/valutazione'
 
 interface Titolo {
@@ -79,14 +79,26 @@ export default function ValutazionePage() {
     })
     setInput(ticker); setMercato(null); setTab('sintesi')
     caricaSnapshots(uid, ticker)
+    // i dati di bilancio USA si importano da soli se mancano o sono vecchi: nessun pulsante da premere
+    const base: Titolo = {
+      ticker, nome: riga?.nome ?? null, settore, periodi: (riga?.periodi as Periodo[]) ?? [],
+      ipotesi: completaIpotesi(riga?.ipotesi as Partial<Ipotesi> | null), soglie: completaSoglie(riga?.soglie as Partial<Soglie> | null), prezzo_manuale: riga?.prezzo_manuale ?? null,
+    }
+    const oggi = new Date().toISOString().slice(0, 10)
+    const sec = base.periodi.filter(p => p.fonte.includes('SEC'))
+    const giorniFa = (d: string) => (Date.now() - new Date(d).getTime()) / 86400000
+    const senzaCap = !sec.some(p => p.tipo === 'FY' && p.valori.cap != null) && sec.every(p => p.aggiornato !== oggi)
+    const soloManuali = base.periodi.length > 0 && sec.length === 0
+    const borsaEstera = /\.[A-Z]{1,3}$/.test(ticker)
+    if (!soloManuali && !borsaEstera && (sec.length === 0 || sec.every(p => giorniFa(p.aggiornato) > 30) || senzaCap)) importaSec(base, true, !riga)
     try {
       const r = await fetch(`/api/valutazione?tipo=prezzo&ticker=${encodeURIComponent(ticker)}`)
       if (r.ok) {
         const j = await r.json()
         setMercato({ prezzo: j.prezzo, valuta: j.valuta, aggiornato: j.aggiornato, fonte: j.fonte, manuale: false })
         setTitolo(t => (t && t.ticker === ticker && !t.nome && j.nome ? { ...t, nome: j.nome } : t))
-      } else setErrore('Prezzo non disponibile da Yahoo: puoi inserirlo a mano nelle Impostazioni.')
-    } catch { setErrore('Prezzo non raggiungibile: puoi inserirlo a mano nelle Impostazioni.') }
+      } else setErrore('Prezzo non disponibile da Yahoo: puoi inserirlo a mano in Avanzate.')
+    } catch { setErrore('Prezzo non raggiungibile: puoi inserirlo a mano in Avanzate.') }
     setCaricamento(false)
   }, [supabase, userId, caricaSnapshots])
 
@@ -129,17 +141,16 @@ export default function ValutazionePage() {
 
   const modifica = (patch: Partial<Titolo>) => { sporco.current = true; setTitolo(t => (t ? { ...t, ...patch } : t)) }
 
-  async function importaSec() {
-    if (!titolo) return
-    setImportando(true); setErrore(null)
+  async function importaSec(base: Titolo, auto = false, nuovo = false) {
+    setImportando(true); if (!auto) setErrore(null)
     try {
-      const r = await fetch(`/api/valutazione?tipo=sec&ticker=${encodeURIComponent(titolo.ticker)}`)
+      const r = await fetch(`/api/valutazione?tipo=sec&ticker=${encodeURIComponent(base.ticker)}`)
       const j = await r.json()
       if (!r.ok) { setErrore(j.error ?? 'Importazione non riuscita: usa la scheda manuale.'); setImportando(false); return }
       const nuovi = j.periodi as Periodo[]
       // i valori inseriti a mano restano, anche reimportando
       const uniti = nuovi.map(n => {
-        const vecchio = titolo.periodi.find(p => p.id === n.id)
+        const vecchio = base.periodi.find(p => p.id === n.id)
         if (!vecchio) return n
         const valori = { ...n.valori }, manuali = { ...n.manuali }
         ;(Object.keys(vecchio.manuali) as (keyof typeof vecchio.manuali)[]).forEach(c => {
@@ -148,10 +159,11 @@ export default function ValutazionePage() {
         return { ...n, valori, manuali }
       })
       const ids = new Set(uniti.map(p => p.id))
-      const rimasti = titolo.periodi.filter(p => !ids.has(p.id) && !(p.tipo === 'TTM' && p.fonte.includes('SEC')))
-      modifica({ periodi: [...rimasti, ...uniti], nome: titolo.nome ?? j.nome ?? null })
+      const rimasti = base.periodi.filter(p => !ids.has(p.id) && !(p.tipo === 'TTM' && p.fonte.includes('SEC')))
+      sporco.current = true
+      setTitolo(t => (t && t.ticker === base.ticker ? { ...t, periodi: [...rimasti, ...uniti], nome: t.nome ?? j.nome ?? null, settore: nuovo && j.settore ? (j.settore as Settore) : t.settore } : t))
       setAvvisiSec(j.avvisi ?? [])
-      setScheda(true)
+      if (!auto) setScheda(true)
     } catch { setErrore('SEC non raggiungibile: usa la scheda manuale o riprova più tardi.') }
     setImportando(false)
   }
@@ -173,13 +185,14 @@ export default function ValutazionePage() {
     const rif = calcolaRiferimento(titolo.settore, p, titolo.periodi, ip, misure)
     let esito: Esito = calcolaEsito(rif.vi, prezzoOk, titolo.soglie, rif.usati.cent.length, qual.mancanti.length)
     if (valuteDiverse) {
-      esito = { mos: { prud: null, cent: null, ott: null }, segnale: 'nd', titolo: 'Valute diverse', motivazione: [`Bilancio in ${p!.valuta} e prezzo in ${merc.valuta}: imposta il cambio nelle Impostazioni per confrontarli. Nessun segnale viene dedotto.`] }
+      esito = { mos: { prud: null, cent: null, ott: null }, segnale: 'nd', titolo: 'Valute diverse', motivazione: [`Bilancio in ${p!.valuta} e prezzo in ${merc.valuta}: imposta il cambio in Avanzate per confrontarli. Nessun segnale viene dedotto.`] }
     }
     const salute = giudizioSalute(qual)
     const conc = concordanza(rif, prezzoOk).frase
     const passi = passiVerdetto(rif, esito, prezzoOk, merc.valuta, titolo.soglie, qual.mancanti.length, conc)
     const stats = multipliStorici(titolo.settore, titolo.periodi, ip)
-    return { p, merc, ip, misure, qual, rif, esito, salute, passi, conc, stats }
+    const manca = cosaManca(qual, rif, prezzoOk != null)
+    return { p, merc, ip, misure, qual, rif, esito, salute, passi, conc, stats, manca }
   }, [titolo, mercato])
 
   async function salvaSnapshot() {
@@ -223,7 +236,7 @@ export default function ValutazionePage() {
           )}
           <span className="flex-1" />
           <InfoBox title="Come usare questa pagina">
-            <p><strong>1. Scegli un&apos;azione</strong> (non un ETF) e il tipo di azienda. Per i titoli USA premi &ldquo;Importa da SEC&rdquo; nella Scheda dati; per gli altri mercati compili la scheda (anche incollando da Excel), con gli ultimi anni e la capitalizzazione a fine anno.</p>
+            <p><strong>1. Scrivi il ticker</strong> di un&apos;azione (non un ETF). Per i titoli USA i bilanci si importano da soli dalla SEC e il tipo di azienda è scelto in automatico (puoi cambiarlo). Per gli altri mercati la sezione &ldquo;Cosa manca&rdquo; indica quali dati servono e dove trovarli, da inserire nella Scheda dati (anche incollando da Excel).</p>
             <p><strong>2. Leggi la Sintesi</strong>: a sinistra la <strong>valutazione</strong> (il prezzo di oggi contro quello che il mercato ha pagato in passato per la stessa azienda), a destra la <strong>salute</strong> dell&apos;azienda. &ldquo;Come ci siamo arrivati&rdquo; mostra il calcolo passo per passo.</p>
             <p><strong>3. Approfondisci solo se serve</strong> con le schede Salute azienda, Valutazione e Storico. Clicca il nome di un indicatore per sapere cos&apos;è e da dove deriva.</p>
             <p>Nessuna previsione sul futuro: solo dati attuali, dati storici e, se vuoi, quelli comunicati dalla società. Ciò che manca resta N/D, mai stimato. Non è un consiglio di acquisto.</p>
@@ -266,13 +279,13 @@ export default function ValutazionePage() {
                 <InfoBox title="Quale tipo di azienda scelgo?">
                   <p>Il tipo decide <strong>come si calcola il valore</strong>: una banca non si valuta come un&apos;azienda tecnologica. Scegli in base a <strong>da dove arrivano i guadagni</strong>:</p>
                   {SETTORI.map(x => <p key={x.value}><strong>{x.label}</strong>: {x.scegli} <em>Es.: {x.esempi}.</em></p>)}
-                  <p><strong>Berkshire Hathaway (BRK-B)</strong>: scegli <strong>Holding / Conglomerato</strong>. Possiede assicurazioni, industrie e partecipazioni quotate, quindi si guarda soprattutto il patrimonio (P/B). Bastano patrimonio e azioni; il NAV è facoltativo. È un controllo approssimativo, non una valutazione precisa.</p>
+                  <p><strong>Berkshire Hathaway (BRK-B)</strong>: scegli <strong>Holding / Conglomerato</strong>. Possiede assicurazioni, industrie e partecipazioni quotate, quindi si guarda soprattutto il patrimonio (P/B). Bastano patrimonio e azioni (arrivano in automatico dalla SEC). Se la società ha più classi di azioni (es. BRK-A e BRK-B) valuto l&apos;intera società: il verdetto è uguale per entrambe. È un controllo approssimativo, non una valutazione precisa.</p>
                   <p>Se cambi tipo, i multipli di riferimento scelti a mano si azzerano; i dati di bilancio restano.</p>
                 </InfoBox>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button onClick={() => setScheda(true)} className="btn-secondary">Scheda dati</button>
-                <button onClick={() => setImpostazioniAperte(true)} className="btn-secondary">Impostazioni</button>
+                <button onClick={() => setImpostazioniAperte(true)} className="btn-secondary">Avanzate</button>
                 <span className="text-[11px] text-gray-400 w-14">{stato === 'salvo' ? 'Salvo…' : stato === 'errore' ? <span className="text-red-600">Non salvato</span> : 'Salvato'}</span>
               </div>
             </div>
@@ -300,7 +313,7 @@ export default function ValutazionePage() {
           </div>
 
           <LiquidPanel k={tab}>
-            {tab === 'sintesi' && <TabSintesi salute={calc.salute} esito={calc.esito} rif={calc.rif} misure={calc.misure} qual={calc.qual} mercato={calc.merc} passi={calc.passi} conc={calc.conc} onVai={k => setTab(k as Tab)} onImpostazioni={() => setImpostazioniAperte(true)} onScheda={() => setScheda(true)} />}
+            {tab === 'sintesi' && <TabSintesi salute={calc.salute} esito={calc.esito} rif={calc.rif} misure={calc.misure} qual={calc.qual} mercato={calc.merc} passi={calc.passi} conc={calc.conc} manca={calc.manca} importando={importando} onVai={k => setTab(k as Tab)} onImpostazioni={() => setImpostazioniAperte(true)} onScheda={() => setScheda(true)} />}
             {tab === 'qualita' && <TabQualita q={calc.qual} settore={titolo.settore} onScheda={() => setScheda(true)} />}
             {tab === 'valutazione' && <TabValutazione rif={calc.rif} misure={calc.misure} esito={calc.esito} mercato={calc.merc} conc={calc.conc} onScheda={() => setScheda(true)} onImpostazioni={() => setImpostazioniAperte(true)} />}
             {tab === 'storico' && <TabStorico serie={serieStorica(titolo.periodi, calc.ip)} snapshots={snapshots} valuta={calc.merc.valuta} onSalva={salvaSnapshot} salvando={salvandoSnap} />}
@@ -311,9 +324,9 @@ export default function ValutazionePage() {
       )}
 
       <Drawer open={scheda} onClose={() => setScheda(false)} title="Scheda dati" subtitle={titolo ? `${titolo.ticker} · importi in milioni` : undefined} size="xl" closeOnBlankClick={false}>
-        {titolo && <SchedaDati periodi={titolo.periodi} settore={titolo.settore} onChange={p => modifica({ periodi: p })} onImportaSec={importaSec} importando={importando} avvisi={avvisiSec} />}
+        {titolo && <SchedaDati periodi={titolo.periodi} settore={titolo.settore} onChange={p => modifica({ periodi: p })} onImportaSec={() => titolo && importaSec(titolo)} importando={importando} avvisi={avvisiSec} />}
       </Drawer>
-      <Drawer open={impostazioniAperte} onClose={() => setImpostazioniAperte(false)} title="Impostazioni" subtitle={titolo?.ticker} closeOnBlankClick={false}>
+      <Drawer open={impostazioniAperte} onClose={() => setImpostazioniAperte(false)} title="Avanzate" subtitle={titolo?.ticker} closeOnBlankClick={false}>
         {titolo && calc && (
           <ImpostazioniPannello
             ip={titolo.ipotesi} soglie={titolo.soglie} settore={titolo.settore} prezzoManuale={titolo.prezzo_manuale}

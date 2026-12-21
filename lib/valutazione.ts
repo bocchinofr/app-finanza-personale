@@ -224,7 +224,7 @@ const SOGLIE_DEF: Record<string, { verde: number; ambra: number; dir: '>=' | '<=
   cet1: { verde: 13, ambra: 10, dir: '>=' }, npl: { verde: 3, ambra: 6, dir: '<=' }, costInc: { verde: 55, ambra: 65, dir: '<=' },
   combined: { verde: 95, ambra: 100, dir: '<=' }, solv: { verde: 180, ambra: 150, dir: '>=' },
   dPat: { verde: 0.5, ambra: 1, dir: '<=' }, payoutAffo: { verde: 90, ambra: 100, dir: '<=' },
-  fcf: { verde: 0, ambra: -1e12, dir: '>=' },
+  fcf: { verde: 0, ambra: -1e12, dir: '>=' }, eqAttivoH: { verde: 40, ambra: 20, dir: '>=' },
 }
 
 export function sogliaQualita(key: string, soglie: Soglie): { verde: number; ambra: number; dir: '>=' | '<=' } | null {
@@ -302,7 +302,7 @@ export function calcolaQualita(settore: Settore, periodi: Periodo[], ip: Ipotesi
     const dps = val(p, 'dps'), az = val(p, 'azioni'), affo = val(p, 'affo')
     sol.push(mk('payoutAffo', 'Payout su AFFO', dps != null && az != null && affo != null && affo > 0 ? (dps * az) / affo * 100 : null, 'pct', 'Dividendi totali ÷ AFFO', 'Servono dividendo, azioni e AFFO'))
   }
-  sol.push({ key: 'eqAttivo', label: 'Patrimonio / attivo', valore: pct(pat, val(p, 'attivo')), fmt: 'pct', formula: 'Patrimonio netto ÷ totale attivo', stato: 'info', ...(pct(pat, val(p, 'attivo')) == null ? { motivo: 'Servono patrimonio e totale attivo' } : {}) })
+  sol.push({ key: 'eqAttivo', label: 'Patrimonio / attivo', valore: pct(pat, val(p, 'attivo')), fmt: 'pct', formula: 'Patrimonio netto ÷ totale attivo', stato: settore === 'holding' ? stato(pct(pat, val(p, 'attivo')), 'eqAttivoH', soglie) : 'info', ...(pct(pat, val(p, 'attivo')) == null ? { motivo: 'Servono patrimonio e totale attivo' } : {}) })
   const spec: [string, Campo, string][] = settore === 'banca'
     ? [['cet1', 'cet1', 'CET1 ratio'], ['npl', 'npl', 'Crediti deteriorati'], ['costInc', 'cost_income', 'Cost/income']]
     : settore === 'assicurazione' ? [['combined', 'combined_ratio', 'Combined ratio'], ['solv', 'solvency', 'Solvency II']] : []

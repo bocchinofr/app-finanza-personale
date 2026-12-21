@@ -238,7 +238,11 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
   // ── capitalizzazione a fine anno: prezzo di fine anno (non rettificato) × azioni in circolazione dalla copertina del 10-K di quell'anno
   const copertine = (dei?.['EntityCommonStockSharesOutstanding']?.units?.shares ?? []).filter(x => x.form.startsWith('10-K'))
   let storico: StoricoPrezzi | null = null
+  let scalaRif = 1   // se la cronologia della classe di riferimento non c'è, si usa quella della classe digitata × rapporto
   try { storico = await storicoPrezzi(rifTicker) } catch { storico = null }
+  if (!storico && rifTicker !== tickerIn.toUpperCase()) {
+    try { storico = await storicoPrezzi(tickerIn.toUpperCase()); scalaRif = fattore } catch { storico = null }
+  }
   if (!storico) avvisi.push('Prezzi storici non disponibili da Yahoo: la capitalizzazione a fine anno resta N/D (puoi inserirla a mano per avere i multipli storici).')
   for (const per of periodi) {
     if (!storico) break
@@ -246,10 +250,16 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
     if (!pz) continue
     const azMedie = azioniFY.get(per.fine)
     if (fattore > 1) {
-      // società con classi di valore molto diverso: azioni medie (nella classe di riferimento) × prezzo della classe di riferimento
-      if (!azMedie) continue
-      per.valori.cap = (pz.px * azMedie.val) / M
-      per.origine = { ...(per.origine ?? {}), cap: `Prezzo ${rifTicker} del ${pz.giorno} (${pz.px.toFixed(2)}) × ${(azMedie.val / M).toFixed(2)} mln azioni medie (equivalenti ${rifTicker})` }
+      // classi di valore molto diverso: azioni totali espresse nella classe di riferimento = classe piccola + classe grande ÷ rapporto
+      const dopoM = copertine.filter(x => giorni(per.fine, x.filed) > 0 && giorni(per.fine, x.filed) < 200).sort((x, y) => x.filed.localeCompare(y.filed))
+      const vals = dopoM[0] ? dopoM.filter(x => x.accn === dopoM[0].accn).map(x => x.val).sort((x, y) => x - y) : []
+      let azRif: number | null = null, via = ''
+      if (vals.length >= 2) { azRif = vals[0] + vals[vals.length - 1] / fattore; via = `copertina del 10-K (${(vals[0] / M).toFixed(3)} mln + ${(vals[vals.length - 1] / M).toFixed(0)} mln ÷ ${fattore.toLocaleString('it-IT', { maximumFractionDigits: 0 })})` }
+      else if (azMedie) { azRif = azMedie.val; via = 'azioni medie dell\'anno' }
+      if (azRif == null) continue
+      per.valori.cap = (pz.px * scalaRif * azRif) / M
+      per.valori.azioni = (azRif * fattore) / M
+      per.origine = { ...(per.origine ?? {}), cap: `Prezzo ${rifTicker} del ${pz.giorno} (${(pz.px * scalaRif).toFixed(2)}) × ${(azRif / M).toFixed(3)} mln azioni equivalenti: ${via}`, azioni: `Riportate alla classe ${tickerIn.toUpperCase()}: ${via}` }
       continue
     }
     const dopo = copertine.filter(x => giorni(per.fine, x.filed) > 0 && giorni(per.fine, x.filed) < 200).sort((a, b) => a.filed.localeCompare(b.filed))
@@ -320,7 +330,13 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
   }
   if (fattore > 1) {
     const u = ultimaMedia()
-    if (u) {
+    const ultimoSh = sh && sh.length ? [...sh].sort((x, y) => y.filed.localeCompare(x.filed) || y.end.localeCompare(x.end)) : []
+    const gruppo = ultimoSh.length ? ultimoSh.filter(x => x.accn === ultimoSh[0].accn && x.end === ultimoSh[0].end).map(x => x.val).sort((x, y) => x - y) : []
+    if (gruppo.length >= 2) {
+      const azRif = gruppo[0] + gruppo[gruppo.length - 1] / fattore
+      target.valori.azioni = (azRif * fattore) / M
+      target.origine = { ...(target.origine ?? {}), azioni: `Copertina ${ultimoSh[0].form} del ${ultimoSh[0].end}: tutte le classi riportate alla classe ${tickerIn.toUpperCase()}` }
+    } else if (u) {
       target.valori.azioni = (u.val * fattore) / M
       target.origine = { ...(target.origine ?? {}), azioni: `Azioni medie ${u.end} (${u.form}) equivalenti ${rifTicker}, riportate alla classe ${tickerIn.toUpperCase()}` }
     }
@@ -338,6 +354,7 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
       target.origine = { ...(target.origine ?? {}), azioni: `Azioni medie ${u.end} (${u.form}): copertina non disponibile` }
     }
   }
+  if (!periodi.some(x => x.valori.cap != null)) avvisi.push(`Capitalizzazione a fine anno non calcolata: prezzi storici ${storico ? 'ok' : 'non disponibili'}, copertine 10-K trovate ${copertine.length}, azioni medie annuali trovate ${azioniFY.size}.`)
   if (fattore > 1) avvisi.push(`Società con più classi (${classi.join(', ')}): valuto l'intera società e riporto i valori per azione alla classe ${tickerIn.toUpperCase()} (1 ${rifTicker} = ${fattore.toLocaleString('it-IT', { maximumFractionDigits: 0 })} ${tickerIn.toUpperCase()}). Il verdetto è lo stesso per ogni classe.`)
 
   avvisi.push('Debito finanziario: somma delle voci XBRL disponibili, leasing operativi esclusi. Verifica sul 10-K se serve precisione.')

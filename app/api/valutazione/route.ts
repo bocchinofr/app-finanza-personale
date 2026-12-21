@@ -244,10 +244,11 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
     try { storico = await storicoPrezzi(tickerIn.toUpperCase()); scalaRif = fattore } catch { storico = null }
   }
   if (!storico) avvisi.push('Prezzi storici non disponibili da Yahoo: la capitalizzazione a fine anno resta N/D (puoi inserirla a mano per avere i multipli storici).')
+  const dettagli: string[] = []
   for (const per of periodi) {
     if (!storico) break
     const pz = prezzoNonRettificato(storico, per.fine)
-    if (!pz) continue
+    if (!pz) { dettagli.push(`${per.fine}: prezzo non trovato`); continue }
     const azMedie = azioniFY.get(per.fine)
     if (fattore > 1) {
       // classi di valore molto diverso: azioni totali espresse nella classe di riferimento = classe piccola + classe grande ÷ rapporto
@@ -256,7 +257,7 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
       let azRif: number | null = null, via = ''
       if (vals.length >= 2) { azRif = vals[0] + vals[vals.length - 1] / fattore; via = `copertina del 10-K (${(vals[0] / M).toFixed(3)} mln + ${(vals[vals.length - 1] / M).toFixed(0)} mln ÷ ${fattore.toLocaleString('it-IT', { maximumFractionDigits: 0 })})` }
       else if (azMedie) { azRif = azMedie.val; via = 'azioni medie dell\'anno' }
-      if (azRif == null) continue
+      if (azRif == null) { dettagli.push(`${per.fine}: azioni non trovate`); continue }
       per.valori.cap = (pz.px * scalaRif * azRif) / M
       per.valori.azioni = (azRif * fattore) / M
       per.origine = { ...(per.origine ?? {}), cap: `Prezzo ${rifTicker} del ${pz.giorno} (${(pz.px * scalaRif).toFixed(2)}) × ${(azRif / M).toFixed(3)} mln azioni equivalenti: ${via}`, azioni: `Riportate alla classe ${tickerIn.toUpperCase()}: ${via}` }
@@ -354,7 +355,7 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
       target.origine = { ...(target.origine ?? {}), azioni: `Azioni medie ${u.end} (${u.form}): copertina non disponibile` }
     }
   }
-  if (!periodi.some(x => x.valori.cap != null)) avvisi.push(`Capitalizzazione a fine anno non calcolata: prezzi storici ${storico ? 'ok' : 'non disponibili'}, copertine 10-K trovate ${copertine.length}, azioni medie annuali trovate ${azioniFY.size}.`)
+  if (!periodi.some(x => x.valori.cap != null)) avvisi.push(`Capitalizzazione a fine anno non calcolata: prezzi storici ${storico ? `ok (${storico.pts.length} giorni, dal ${storico.pts[0] ? new Date(storico.pts[0].t * 1000).toISOString().slice(0, 10) : '?'} al ${storico.pts.length ? new Date(storico.pts[storico.pts.length - 1].t * 1000).toISOString().slice(0, 10) : '?'})` : 'non disponibili'}, classi ${classi.join('/') || 'nessuna'}, riferimento ${rifTicker}, rapporto ${fattore}, copertine 10-K trovate ${copertine.length}, azioni medie annuali trovate ${azioniFY.size}. ${dettagli.slice(0, 5).join('; ')}`)
   if (fattore > 1) avvisi.push(`Società con più classi (${classi.join(', ')}): valuto l'intera società e riporto i valori per azione alla classe ${tickerIn.toUpperCase()} (1 ${rifTicker} = ${fattore.toLocaleString('it-IT', { maximumFractionDigits: 0 })} ${tickerIn.toUpperCase()}). Il verdetto è lo stesso per ogni classe.`)
 
   avvisi.push('Debito finanziario: somma delle voci XBRL disponibili, leasing operativi esclusi. Verifica sul 10-K se serve precisione.')

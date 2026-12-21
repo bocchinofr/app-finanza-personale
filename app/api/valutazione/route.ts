@@ -178,7 +178,7 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
     const mio = px[tickerIn.toUpperCase()] ?? px[t]
     const alta = Object.entries(px).sort((a, b) => b[1] - a[1])[0]
     if (mio && alta && alta[1] / mio > 5) {
-      const r = alta[1] / mio, ri = Math.round(r)
+      const r = alta[1] / mio, ri = r > 100 ? Math.round(r / 10) * 10 : Math.round(r)
       rifTicker = alta[0]
       fattore = Math.abs(r - ri) / ri < 0.03 ? ri : r
     }
@@ -238,6 +238,19 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
   // ── capitalizzazione a fine anno: prezzo di fine anno (non rettificato) × azioni in circolazione dalla copertina del 10-K di quell'anno
   const copertine = (dei?.['EntityCommonStockSharesOutstanding']?.units?.shares ?? []).filter(x => x.form.startsWith('10-K'))
   let storico: StoricoPrezzi | null = null
+  // azioni (nella classe di riferimento) più vicine a una data: copertine con tutte le classi, oppure azioni medie annuali
+  const shTutte = dei?.['EntityCommonStockSharesOutstanding']?.units?.shares ?? []
+  const gruppiCop = new Map<string, { end: string; vals: number[] }>()
+  shTutte.forEach(x => { const k = `${x.accn}|${x.end}`; const g = gruppiCop.get(k) ?? { end: x.end, vals: [] }; g.vals.push(x.val); gruppiCop.set(k, g) })
+  const azioniVicine = (fine: string): { azRif: number; via: string } | null => {
+    const cand: { end: string; azRif: number; via: string }[] = []
+    gruppiCop.forEach(g => { if (g.vals.length >= 2) { const v = [...g.vals].sort((x, y) => x - y); cand.push({ end: g.end, azRif: v[0] + v[v.length - 1] / fattore, via: 'copertina' }) } })
+    azioniFY.forEach((pt, end) => cand.push({ end, azRif: pt.val, via: 'azioni medie' }))
+    if (cand.length === 0) return null
+    cand.sort((x, y) => Math.abs(giorni(fine, x.end)) - Math.abs(giorni(fine, y.end)))
+    const c = cand[0], d = Math.round(Math.abs(giorni(fine, c.end)))
+    return { azRif: c.azRif, via: d > 120 ? `${c.via} del ${c.end} (stima: dato di ${d} giorni ${giorni(fine, c.end) > 0 ? 'dopo' : 'prima'})` : `${c.via} del ${c.end}` }
+  }
   let scalaRif = 1   // se la cronologia della classe di riferimento non c'è, si usa quella della classe digitata × rapporto
   try { storico = await storicoPrezzi(rifTicker) } catch { storico = null }
   if (!storico && rifTicker !== tickerIn.toUpperCase()) {
@@ -257,6 +270,7 @@ async function importaSec(tickerIn: string): Promise<RisultatoSec | { errore: st
       let azRif: number | null = null, via = ''
       if (vals.length >= 2) { azRif = vals[0] + vals[vals.length - 1] / fattore; via = `copertina del 10-K (${(vals[0] / M).toFixed(3)} mln + ${(vals[vals.length - 1] / M).toFixed(0)} mln ÷ ${fattore.toLocaleString('it-IT', { maximumFractionDigits: 0 })})` }
       else if (azMedie) { azRif = azMedie.val; via = 'azioni medie dell\'anno' }
+      else { const v = azioniVicine(per.fine); if (v) { azRif = v.azRif; via = v.via } }
       if (azRif == null) { dettagli.push(`${per.fine}: azioni non trovate`); continue }
       per.valori.cap = (pz.px * scalaRif * azRif) / M
       per.valori.azioni = (azRif * fattore) / M

@@ -90,15 +90,24 @@ export default function ValutazionePage() {
     const senzaCap = !sec.some(p => p.tipo === 'FY' && p.valori.cap != null) && !tentati.current.has(ticker)
     const soloManuali = base.periodi.length > 0 && sec.length === 0
     const borsaEstera = /\.[A-Z]{1,3}$/.test(ticker)
-    if (!soloManuali && !borsaEstera && (sec.length === 0 || sec.every(p => giorniFa(p.aggiornato) > 30) || senzaCap)) { tentati.current.add(ticker); importaSec(base, true, !riga) }
-    try {
-      const r = await fetch(`/api/valutazione?tipo=prezzo&ticker=${encodeURIComponent(ticker)}`)
-      if (r.ok) {
-        const j = await r.json()
-        setMercato({ prezzo: j.prezzo, valuta: j.valuta, aggiornato: j.aggiornato, fonte: j.fonte, manuale: false })
-        setTitolo(t => (t && t.ticker === ticker && !t.nome && j.nome ? { ...t, nome: j.nome } : t))
-      } else setErrore('Prezzo non disponibile da Yahoo: puoi inserirlo a mano in Avanzate.')
-    } catch { setErrore('Prezzo non raggiungibile: puoi inserirlo a mano in Avanzate.') }
+    const daImportare = !soloManuali && !borsaEstera && (sec.length === 0 || sec.every(p => giorniFa(p.aggiornato) > 30) || senzaCap)
+    // prezzo: un secondo tentativo dopo una breve pausa (Yahoo ogni tanto rifiuta la prima richiesta)
+    let prezzoOk = false
+    for (let tentativo = 0; tentativo < 2 && !prezzoOk; tentativo++) {
+      if (tentativo > 0) await new Promise(res => setTimeout(res, 900))
+      try {
+        const r = await fetch(`/api/valutazione?tipo=prezzo&ticker=${encodeURIComponent(ticker)}`)
+        if (r.ok) {
+          const j = await r.json()
+          setMercato({ prezzo: j.prezzo, valuta: j.valuta, aggiornato: j.aggiornato, fonte: j.fonte, manuale: false })
+          setTitolo(t => (t && t.ticker === ticker && !t.nome && j.nome ? { ...t, nome: j.nome } : t))
+          prezzoOk = true
+        }
+      } catch { /* si riprova */ }
+    }
+    if (!prezzoOk) setErrore('Prezzo non disponibile da Yahoo: puoi inserirlo a mano in Avanzate.')
+    // l'importazione SEC parte dopo il prezzo, così Yahoo non riceve le richieste insieme
+    if (daImportare) { tentati.current.add(ticker); importaSec(base, true, !riga) }
     setCaricamento(false)
   }, [supabase, userId, caricaSnapshots])
 

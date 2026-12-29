@@ -18,10 +18,13 @@ export default function AllocazioneDonut({
   const vuoto = positive.length === 0
   const dati = vuoto ? [{ nome: '', valore: 1, colore: '#ececE1' }] : positive
   // Percentuale scritta dentro la fetta (omessa sulle fette troppo piccole)
-  const etichetta = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }: any) => {
-    if (percent < 0.06) return null
+  const etichetta = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }: {
+    cx?: number | string; cy?: number | string; midAngle?: number
+    innerRadius?: number | string; outerRadius?: number | string; percent?: number
+  }) => {
+    if (!percent || percent < 0.06) return null
     const r = (Number(innerRadius) + Number(outerRadius)) / 2
-    const a = (-midAngle * Math.PI) / 180
+    const a = (-(midAngle ?? 0) * Math.PI) / 180
     return (
       <text x={Number(cx) + r * Math.cos(a)} y={Number(cy) + r * Math.sin(a)} fill="#fff" fontSize={11} fontWeight={600}
         textAnchor="middle" dominantBaseline="central" pointerEvents="none">{Math.round(percent * 100)}%</text>

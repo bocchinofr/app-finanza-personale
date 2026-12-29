@@ -41,7 +41,7 @@ export default function AllocazioneDonut({
           >
             {dati.map((f, i) => <Cell key={i} fill={f.colore} />)}
           </Pie>
-          {!vuoto && <Tooltip formatter={(v, n) => [fmtEuro(Number(v)), String(n)]} />}
+          {!vuoto && <Tooltip wrapperStyle={{ zIndex: 10 }} formatter={(v, n) => [fmtEuro(Number(v)), String(n)]} />}
         </PieChart>
       </ResponsiveContainer>
       <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">

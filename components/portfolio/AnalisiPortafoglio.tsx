@@ -89,8 +89,8 @@ function BarreVoci({
 
 export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidita, prefill, onPrefillConsumed }: Props) {
   const supabase = createClient()
-  const [vista, setVista] = useState<'situazione' | 'simulatore'>('situazione')
-  const [vistaComp, setVistaComp] = useState<'classe' | 'settori' | 'paesi'>('classe')
+  const [vista, setVista] = useState<'situazione' | 'radiografia' | 'societa' | 'simulatore'>('situazione')
+  const [vistaComp, setVistaComp] = useState<'classe' | 'strumenti' | 'settori' | 'paesi'>('classe')
   const [societaPopup, setSocietaPopup] = useState(false)
   const [societaSel, setSocietaSel] = useState<string | null>(null)   // chiave della società di cui mostrare il dettaglio
   const [composizioni, setComposizioni] = useState<ComposizioneEtf[]>([])
@@ -318,7 +318,10 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
       <div className="flex flex-wrap items-center gap-2">
         <SegmentedControl
           ariaLabel="Vista dell'analisi" value={vista} onChange={setVista}
-          options={[{ value: 'situazione', label: 'Situazione attuale' }, { value: 'simulatore', label: 'Simulatore' }]}
+          options={[
+            { value: 'situazione', label: 'Situazione' }, { value: 'radiografia', label: 'Radiografia' },
+            { value: 'societa', label: 'Società' }, { value: 'simulatore', label: 'Simulatore' },
+          ]}
         />
         {vista === 'situazione' && <AnalisiPortafoglioInfoBox />}
       </div>
@@ -358,7 +361,57 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
         </div>
       )}
 
-      {vista === 'simulatore' ? (
+      {vista === 'radiografia' ? (
+        <RadiografiaEtf etf={etfAzionari} lt={lt} colori={coloreEtf} valAzionario={valAzionario} />
+      ) : vista === 'societa' ? (
+        <div className="max-w-3xl">
+              <div className="card !p-0 overflow-hidden">
+                <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2">
+                  <div>
+                    <p className="num-display text-sm font-semibold text-gray-900">Esposizione alle società</p>
+                    <p className="text-[11px] text-gray-400 mt-0.5">
+                      Dettagliato {fmtEuro(lt.euroSocietaDettagliate)}
+                      {valAzionario > 0 && <> ({fmtPct((lt.euroSocietaDettagliate / valAzionario) * 100)} dell&apos;azionario)</>}
+                    </p>
+                  </div>
+                  {lt.societa.length > 0 && (
+                    <button type="button" onClick={() => setSocietaPopup(true)}
+                      className="shrink-0 rounded-lg border border-accent2-100 bg-accent2-50 px-2.5 py-1 text-[11px] font-semibold text-accent2-700 hover:bg-accent2-100 transition-colors">
+                      Vedi tutte ({lt.societa.length})
+                    </button>
+                  )}
+                </div>
+                {lt.societa.length === 0 ? (
+                  <p className="text-[13px] text-gray-400 px-4 pb-4">Inserisci la composizione di almeno un ETF azionario per vedere l&apos;esposizione effettiva.</p>
+                ) : (
+                  <ul className="divide-y divide-surface-100 border-t border-surface-100">
+                    {lt.societa.slice(0, 10).map((s, i) => (
+                      <li key={s.chiave}>
+                        <button type="button" onClick={() => setSocietaSel(s.chiave)} title="Vedi in quali asset è presente"
+                          className="w-full text-left px-4 py-2 hover:bg-surface-50 transition-colors">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="truncate text-[13px] font-medium text-gray-900">
+                            <span className="text-gray-400 text-[11px] tabular-nums inline-block w-5">{i + 1}</span>{s.nome}
+                            {s.nEtf > 1 && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full bg-accent2-50 text-accent2-700">{s.nEtf} ETF</span>}
+                          </span>
+                          <span className="shrink-0 text-[13px] font-mono tabular-nums font-medium text-gray-900">
+                            {fmtEuro(s.euro)}
+                            <span className="ml-1.5 text-[11px] font-normal text-gray-400">{valAzionario > 0 ? fmtPct((s.euro / valAzionario) * 100) : ''}</span>
+                          </span>
+                        </div>
+                        <div className="mt-1 ml-5 flex h-1.5 rounded-full overflow-hidden bg-surface-100">
+                          {s.contributi.map(c => (
+                            <div key={c.etfId} style={{ width: `${(c.euro / s.euro) * 100}%`, backgroundColor: coloreEtf.get(c.etfId) ?? '#9ca3af' }} title={`${c.etfNome}: ${fmtEuro(c.euro)}`} />
+                          ))}
+                        </div>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+        </div>
+      ) : vista === 'simulatore' ? (
         <SimulatoreRiallocazione
           strumentiReali={strumentiReali}
           composizioni={composizioniEff}
@@ -471,9 +524,6 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                   </table>
                 </div>
               </div>
-              <div className="mt-4">
-                <RadiografiaEtf etf={etfAzionari} lt={lt} colori={coloreEtf} valAzionario={valAzionario} />
-              </div>
             </div>
 
             {/* ===== Colonna laterale: composizione (3 viste) + società ===== */}
@@ -481,9 +531,23 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
               <div className="card !p-4">
                 <SegmentedControl
                   ariaLabel="Composizione del patrimonio" value={vistaComp} onChange={setVistaComp}
-                  options={[{ value: 'classe', label: 'Asset class' }, { value: 'settori', label: 'Settori' }, { value: 'paesi', label: 'Paesi' }]}
+                  options={[{ value: 'classe', label: 'Asset class' }, { value: 'strumenti', label: 'Strumenti' }, { value: 'settori', label: 'Settori' }, { value: 'paesi', label: 'Paesi' }]}
                 />
-                {vistaComp === 'classe' ? (
+                {vistaComp === 'strumenti' ? (
+                  <div className="mt-3">
+                    <p className="text-[11px] text-gray-400">Peso dei singoli strumenti sul portafoglio titoli</p>
+                    <AllocazioneDonut fette={fetteStrumenti} centro={fmtEuro(totPortafoglio)} sub="titoli" altezza={200} percentuali />
+                    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
+                      {fetteStrumenti.map(f => (
+                        <div key={f.nome} className="flex items-center gap-1.5 text-[12px] min-w-0">
+                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: f.colore }} />
+                          <span className="flex-1 truncate text-gray-600">{f.nome}</span>
+                          <span className="font-mono tabular-nums text-gray-900">{fmtPct((f.valore / totPortafoglio) * 100)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : vistaComp === 'classe' ? (
                   <div className="mt-3">
                     <p className="text-[11px] text-gray-400">Patrimonio per asset class</p>
                     <AllocazioneDonut fette={fetteClasse} centro={fmtEuro(patrimonio)} sub="patrimonio" altezza={180} percentuali />
@@ -510,17 +574,6 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                         </label>
                       </div>
                     )}
-                    <p className="text-[11px] text-gray-400 mt-4">Peso dei singoli strumenti sul portafoglio titoli</p>
-                    <AllocazioneDonut fette={fetteStrumenti} centro={fmtEuro(totPortafoglio)} sub="titoli" altezza={200} percentuali />
-                    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
-                      {fetteStrumenti.map(f => (
-                        <div key={f.nome} className="flex items-center gap-1.5 text-[12px] min-w-0">
-                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: f.colore }} />
-                          <span className="flex-1 truncate text-gray-600">{f.nome}</span>
-                          <span className="font-mono tabular-nums text-gray-900">{fmtPct((f.valore / totPortafoglio) * 100)}</span>
-                        </div>
-                      ))}
-                    </div>
                   </div>
                 ) : (
                   <div className="mt-3">
@@ -550,51 +603,6 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                 )}
               </div>
 
-              <div className="card !p-0 overflow-hidden">
-                <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2">
-                  <div>
-                    <p className="num-display text-sm font-semibold text-gray-900">Esposizione alle società</p>
-                    <p className="text-[11px] text-gray-400 mt-0.5">
-                      Dettagliato {fmtEuro(lt.euroSocietaDettagliate)}
-                      {valAzionario > 0 && <> ({fmtPct((lt.euroSocietaDettagliate / valAzionario) * 100)} dell&apos;azionario)</>}
-                    </p>
-                  </div>
-                  {lt.societa.length > 0 && (
-                    <button type="button" onClick={() => setSocietaPopup(true)}
-                      className="shrink-0 rounded-lg border border-accent2-100 bg-accent2-50 px-2.5 py-1 text-[11px] font-semibold text-accent2-700 hover:bg-accent2-100 transition-colors">
-                      Vedi tutte ({lt.societa.length})
-                    </button>
-                  )}
-                </div>
-                {lt.societa.length === 0 ? (
-                  <p className="text-[13px] text-gray-400 px-4 pb-4">Inserisci la composizione di almeno un ETF azionario per vedere l&apos;esposizione effettiva.</p>
-                ) : (
-                  <ul className="divide-y divide-surface-100 border-t border-surface-100">
-                    {lt.societa.slice(0, 10).map((s, i) => (
-                      <li key={s.chiave}>
-                        <button type="button" onClick={() => setSocietaSel(s.chiave)} title="Vedi in quali asset è presente"
-                          className="w-full text-left px-4 py-2 hover:bg-surface-50 transition-colors">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span className="truncate text-[13px] font-medium text-gray-900">
-                            <span className="text-gray-400 text-[11px] tabular-nums inline-block w-5">{i + 1}</span>{s.nome}
-                            {s.nEtf > 1 && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full bg-accent2-50 text-accent2-700">{s.nEtf} ETF</span>}
-                          </span>
-                          <span className="shrink-0 text-[13px] font-mono tabular-nums font-medium text-gray-900">
-                            {fmtEuro(s.euro)}
-                            <span className="ml-1.5 text-[11px] font-normal text-gray-400">{valAzionario > 0 ? fmtPct((s.euro / valAzionario) * 100) : ''}</span>
-                          </span>
-                        </div>
-                        <div className="mt-1 ml-5 flex h-1.5 rounded-full overflow-hidden bg-surface-100">
-                          {s.contributi.map(c => (
-                            <div key={c.etfId} style={{ width: `${(c.euro / s.euro) * 100}%`, backgroundColor: coloreEtf.get(c.etfId) ?? '#9ca3af' }} title={`${c.etfNome}: ${fmtEuro(c.euro)}`} />
-                          ))}
-                        </div>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
             </div>
           </div>
 

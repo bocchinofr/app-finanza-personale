@@ -10,20 +10,31 @@ export interface FettaDonut {
 }
 
 export default function AllocazioneDonut({
-  fette, centro, sub, altezza = 150,
+  fette, centro, sub, altezza = 150, percentuali = false,
 }: {
-  fette: FettaDonut[]; centro: string; sub?: string; altezza?: number
+  fette: FettaDonut[]; centro: string; sub?: string; altezza?: number; percentuali?: boolean
 }) {
   const positive = fette.filter(f => f.valore > 0)
   const vuoto = positive.length === 0
   const dati = vuoto ? [{ nome: '', valore: 1, colore: '#ececE1' }] : positive
+  // Percentuale scritta dentro la fetta (omessa sulle fette troppo piccole)
+  const etichetta = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }: any) => {
+    if (percent < 0.06) return null
+    const r = (Number(innerRadius) + Number(outerRadius)) / 2
+    const a = (-midAngle * Math.PI) / 180
+    return (
+      <text x={Number(cx) + r * Math.cos(a)} y={Number(cy) + r * Math.sin(a)} fill="#fff" fontSize={11} fontWeight={600}
+        textAnchor="middle" dominantBaseline="central" pointerEvents="none">{Math.round(percent * 100)}%</text>
+    )
+  }
   return (
     <div className="relative w-full" style={{ height: altezza }}>
       <ResponsiveContainer width="100%" height="100%">
         <PieChart>
           <Pie
             data={dati} dataKey="valore" nameKey="nome"
-            innerRadius="62%" outerRadius="92%" paddingAngle={vuoto ? 0 : 1.5} stroke="none" isAnimationActive={false}
+            innerRadius="62%" outerRadius="92%" paddingAngle={vuoto ? 0 : 1.5} stroke="none" isAnimationActive={false} labelLine={false}
+            label={percentuali && !vuoto ? etichetta : false}
           >
             {dati.map((f, i) => <Cell key={i} fill={f.colore} />)}
           </Pie>

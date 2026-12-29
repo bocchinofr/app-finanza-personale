@@ -16,6 +16,7 @@ import Drawer from '@/components/ui/Drawer'
 import AnalisiPortafoglioInfoBox from './AnalisiPortafoglioInfoBox'
 import AllocazioneDonut from './AllocazioneDonut'
 import ComposizioneEditor, { CategoriaEtf, CondivisaEtf } from './ComposizioneEditor'
+import RadiografiaEtf from './RadiografiaEtf'
 import NuovoStrumentoModal from './NuovoStrumentoModal'
 import SimulatoreRiallocazione from './SimulatoreRiallocazione'
 
@@ -32,7 +33,8 @@ const TH = 'py-2 px-3 text-[10px] font-semibold uppercase tracking-wide text-gra
 const mesiDa = (iso: string | null | undefined) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / (30.44 * 86400000)) : null)
 const sogliaMesi = (cat?: string | null) => (cat === 'tematico' ? 6 : 12)
 const chiaveIsin = (s?: string | null) => (s ?? '').trim().toUpperCase()
-const COLORI_ETF = ['#3f6b4f', '#4a6fa1', '#c28b3c', '#8a6aa8', '#b5543f', '#5c8752', '#7a8794']
+const COLORI_ETF = ['#3f6b4f', '#4a6fa1', '#c28b3c', '#8a6aa8', '#b5543f', '#5c8752', '#7a8794', '#2f7f86', '#8c6d4f', '#a34f78']
+const COLORI_ALTRI = ['#5b7a99', '#31506e', '#7d93ad', '#6b6f5a']
 
 interface RigaAsset {
   asset: AssetPortafoglio
@@ -47,9 +49,9 @@ interface RigaAsset {
 }
 
 function BarreVoci({
-  voci, baseAzionario, totaleDettagliato,
+  voci, baseAzionario, totaleDettagliato, colori,
 }: {
-  voci: EsposizioneVoce[]; baseAzionario: number; totaleDettagliato: number
+  voci: EsposizioneVoce[]; baseAzionario: number; totaleDettagliato: number; colori: Map<string, string>
 }) {
   if (voci.length === 0) return <p className="text-[13px] text-gray-400">Nessun dato inserito.</p>
   const max = Math.max(...voci.map(v => v.euro), 1)
@@ -60,7 +62,11 @@ function BarreVoci({
         <div key={v.nome} className="flex items-center gap-2 text-[13px]">
           <span className="w-32 sm:w-40 truncate text-gray-700" title={v.nome}>{v.nome}</span>
           <div className="flex-1 h-2 rounded-full bg-surface-100 overflow-hidden">
-            <div className="h-full rounded-full bg-brand-500" style={{ width: `${(v.euro / max) * 100}%` }} />
+            <div className="flex h-full" style={{ width: `${(v.euro / max) * 100}%` }}>
+              {v.contributi.map(c => (
+                <div key={c.etfId} style={{ width: `${(c.euro / v.euro) * 100}%`, backgroundColor: colori.get(c.etfId) ?? '#9ca3af' }} title={`${c.etfNome}: ${fmtEuro(c.euro)}`} />
+              ))}
+            </div>
           </div>
           <span className="w-12 text-right font-mono tabular-nums text-gray-800">
             {baseAzionario > 0 ? fmtPct((v.euro / baseAzionario) * 100) : '–'}
@@ -112,6 +118,16 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
       .catch(() => { /* si resta al prezzo di carico */ })
     return () => { annullato = true }
   }, [portafoglio, prezziAttuali])
+
+  const [obiettivo, setObiettivo] = useState(70)
+  useEffect(() => {
+    try { const v = Number(localStorage.getItem('obiettivoAzionario')); if (v > 0 && v <= 100) setObiettivo(v) } catch { /* default */ }
+  }, [])
+  const cambiaObiettivo = (v: number) => {
+    const n = Math.min(Math.max(v, 0), 100)
+    setObiettivo(n)
+    try { localStorage.setItem('obiettivoAzionario', String(n)) } catch { /* non salvato */ }
+  }
 
   const carica = useCallback(async () => {
     const { data, error } = await supabase.from('etf_composizione').select('*')
@@ -284,6 +300,14 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
     { nome: 'Altro', valore: valAltro, colore: COLORI_CLASSE.altro },
     { nome: 'Liquidità', valore: Math.max(liquidita, 0), colore: COLORI_CLASSE.liquidita },
   ]
+  const baseAzObb = valAzionario + valObblig
+  const quotaAz = baseAzObb > 0 ? (valAzionario / baseAzObb) * 100 : 0
+  let nAltri = 0
+  const fetteStrumenti = [...righe].filter(r => r.valore > 0).sort((a, b) => b.valore - a.valore).map(r => ({
+    nome: r.asset.ticker || r.asset.nome || r.asset.asset,
+    valore: r.valore,
+    colore: coloreEtf.get(r.asset.id ?? '') ?? COLORI_ALTRI[nAltri++ % COLORI_ALTRI.length],
+  }))
   const editRealeRow = editId ? righe.find(r => r.asset.id === editId) : null
   const editMeta = editId ? compById.get(editId)?.meta : null
   const editNome = editRealeRow ? (editRealeRow.asset.nome || editRealeRow.asset.asset) : editMeta?.nome ?? ''
@@ -447,6 +471,9 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                   </table>
                 </div>
               </div>
+              <div className="mt-4">
+                <RadiografiaEtf etf={etfAzionari} lt={lt} colori={coloreEtf} valAzionario={valAzionario} />
+              </div>
             </div>
 
             {/* ===== Colonna laterale: composizione (3 viste) + società ===== */}
@@ -459,7 +486,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                 {vistaComp === 'classe' ? (
                   <div className="mt-3">
                     <p className="text-[11px] text-gray-400">Patrimonio per asset class</p>
-                    <AllocazioneDonut fette={fetteClasse} centro={fmtEuro(patrimonio)} sub="patrimonio" altezza={160} />
+                    <AllocazioneDonut fette={fetteClasse} centro={fmtEuro(patrimonio)} sub="patrimonio" altezza={180} percentuali />
                     <div className="mt-2 space-y-1">
                       {fetteClasse.map(f => (
                         <div key={f.nome} className="flex items-center gap-2 text-[13px]">
@@ -467,6 +494,30 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                           <span className="text-gray-600 flex-1">{f.nome}</span>
                           <span className="font-mono tabular-nums text-gray-900">{fmtEuro(f.valore)}</span>
                           <span className="font-mono tabular-nums text-gray-400 w-12 text-right">{patrimonio > 0 ? fmtPct((f.valore / patrimonio) * 100) : '–'}</span>
+                        </div>
+                      ))}
+                    </div>
+                    {baseAzObb > 0 && (
+                      <div className="mt-3 rounded-lg bg-surface-50 px-3 py-2 text-[13px]">
+                        <div className="flex justify-between text-gray-900 font-semibold">
+                          <span>Azioni {fmtPct(quotaAz)}</span><span>Obbligazioni {fmtPct(100 - quotaAz)}</span>
+                        </div>
+                        <label className="mt-1 flex items-center gap-1 text-[12px] text-gray-500">
+                          Obiettivo azioni
+                          <input type="number" min={0} max={100} value={obiettivo} onChange={e => cambiaObiettivo(Number(e.target.value))}
+                            className="w-14 rounded border border-surface-200 bg-white px-1 text-right" />
+                          %, scostamento {fmtPctSegno(quotaAz - obiettivo)}
+                        </label>
+                      </div>
+                    )}
+                    <p className="text-[11px] text-gray-400 mt-4">Peso dei singoli strumenti sul portafoglio titoli</p>
+                    <AllocazioneDonut fette={fetteStrumenti} centro={fmtEuro(totPortafoglio)} sub="titoli" altezza={200} percentuali />
+                    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
+                      {fetteStrumenti.map(f => (
+                        <div key={f.nome} className="flex items-center gap-1.5 text-[12px] min-w-0">
+                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: f.colore }} />
+                          <span className="flex-1 truncate text-gray-600">{f.nome}</span>
+                          <span className="font-mono tabular-nums text-gray-900">{fmtPct((f.valore / totPortafoglio) * 100)}</span>
                         </div>
                       ))}
                     </div>
@@ -482,7 +533,15 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                         </p>
                       ) : null
                     })()}
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 mb-2 text-[11px] text-gray-500">
+                      {etfAzionari.map(e => (
+                        <span key={e.id} className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: coloreEtf.get(e.id) }} />{e.ticker || e.nome}
+                        </span>
+                      ))}
+                    </div>
                     <BarreVoci
+                      colori={coloreEtf}
                       voci={vistaComp === 'settori' ? lt.settori : lt.paesi}
                       baseAzionario={valAzionario}
                       totaleDettagliato={vistaComp === 'settori' ? lt.euroSettoriDettagliati : lt.euroPaesiDettagliati}

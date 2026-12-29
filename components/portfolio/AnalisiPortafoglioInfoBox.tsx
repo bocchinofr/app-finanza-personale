@@ -44,7 +44,7 @@ export default function AnalisiPortafoglioInfoBox() {
                 <p className="font-semibold text-gray-800 mb-1">Da dove arrivano i dati</p>
                 <p>
                   Posizioni, quantità, prezzo di carico e classe sono quelli già presenti nell&apos;anagrafica
-                  portafoglio; i prezzi arrivano da Yahoo Finance. La composizione di ogni ETF (prime 10
+                  portafoglio; i prezzi arrivano da Yahoo Finance. La composizione di ogni ETF (principali
                   partecipazioni, settori, paesi) la incolli tu con il pulsante <strong>Dati</strong> accanto allo
                   strumento, copiandola da justETF o dal sito dell&apos;emittente. Il formato è libero: nome e peso
                   sulla stessa riga o su righe consecutive, con virgola o punto decimale. Settori e paesi vengono unificati in automatico in italiano (es. IT, Technology e Information Technology diventano Tecnologia dell&apos;informazione; US, USA e United States diventano Stati Uniti). Se un nome non viene riconosciuto lo vedi segnalato.
@@ -65,7 +65,7 @@ export default function AnalisiPortafoglioInfoBox() {
               <div>
                 <p className="font-semibold text-gray-800 mb-1">Limiti e copertura</p>
                 <p>
-                  Le prime 10 partecipazioni coprono solo una parte dell&apos;ETF: la quota restante risulta
+                  Le partecipazioni inserite coprono solo una parte dell&apos;ETF: la quota restante risulta
                   &ldquo;non dettagliata&rdquo; e non viene mai stimata. La copertura è indicata per ogni ETF e per
                   l&apos;insieme. Gli ETF senza dati inseriti sono segnalati e restano fuori dal look-through. Obbligazioni
                   e componente monetaria non sono scomposte.

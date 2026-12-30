@@ -1,6 +1,6 @@
 // components/portfolio/RadiografiaEtf.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { PosizioneEtf, RisultatoLookthrough } from '@/lib/portfolioLookthrough'
 import { fmtEuro, fmtPct } from '@/lib/portfolioFormat'
 import Drawer from '@/components/ui/Drawer'
@@ -12,34 +12,26 @@ const CAMPI = [
   ['comune', 'Doppione', 'Quota minima in comune con un ETF'],
   ['sotto', 'Aumentare', 'Di quanto sta sotto la media (in proporzione)'],
 ] as const
-const TECH = "Tecnologia dell'informazione"
-const ORDINE = ['Concentra', 'Si sovrappone', 'Diversifica', 'In linea', 'Dati mancanti']
+const CHIAVE_VOLUTI = 'etfConcentrazioneVoluta'
 const ESITI = {
-  'Concentra': { azione: 'Valuta di alleggerire', box: 'bg-red-50 text-red-700', icona: 'M12 5v14M6 13l6 6 6-6' },
-  'Si sovrappone': { azione: 'Doppione: non aumentare entrambi', box: 'bg-amber-50 text-amber-700', icona: 'M9 9h11v11H9zM5 15H4V4h11v1' },
-  'Diversifica': { azione: 'Si può aumentare', box: 'bg-green-50 text-green-700', icona: 'M12 19V5M6 11l6-6 6 6' },
-  'In linea': { azione: 'Nessun intervento', box: 'bg-surface-100 text-gray-600', icona: 'M5 12l5 5 9-10' },
-  'Dati mancanti': { azione: 'Inserisci la composizione', box: 'bg-surface-100 text-gray-500', icona: 'M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 1-1 1.7M12 17h.01' },
+  alleggerire: { titolo: 'Valuta di alleggerire', punto: 'bg-red-500', box: 'bg-red-50 text-red-700' },
+  valutare: { titolo: 'Da tenere d\'occhio', punto: 'bg-amber-400', box: 'bg-amber-50 text-amber-700' },
+  aumentare: { titolo: 'Si può aumentare', punto: 'bg-green-500', box: 'bg-green-50 text-green-700' },
+  linea: { titolo: 'Nessun intervento', punto: 'bg-gray-300', box: 'bg-surface-100 text-gray-700' },
+  voluta: { titolo: 'Concentrazione voluta', punto: 'bg-blue-500', box: 'bg-blue-50 text-blue-700' },
+  mancanti: { titolo: 'Inserisci la composizione', punto: 'border-2 border-gray-300', box: 'bg-surface-100 text-gray-600' },
 } as const
-
-function Icona({ d }: { d: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d={d} />
-    </svg>
-  )
-}
 
 export interface SchedaStrumento {
   id: string; nome: string; descrizione: string; colore?: string
-  valore: number; investito: number; plus: number; plusPct: number | null
-  qtaPmc: string; percPatr: number; percAz: number | null
+  valore: number; plus: number; plusPct: number | null
+  percPatr: number; percAz: number | null
   dati?: { testo: string; ok: boolean; titolo?: string; apri: () => void }
 }
 
-export default function RadiografiaEtf({ strumenti, etf, lt, colori, valAzionario }: {
-  strumenti: SchedaStrumento[];
-  etf: PosizioneEtf[]; lt: RisultatoLookthrough; colori: Map<string, string>; valAzionario: number
+export default function RadiografiaEtf({ selettore, strumenti, etf, lt, valAzionario }: {
+  selettore: ReactNode; strumenti: SchedaStrumento[];
+  etf: PosizioneEtf[]; lt: RisultatoLookthrough;valAzionario: number
 }) {
   const [info, setInfo] = useState(false)
   const [regole, setRegole] = useState(false)
@@ -55,6 +47,17 @@ export default function RadiografiaEtf({ strumenti, etf, lt, colori, valAzionari
     setSoglie(v)
     try { localStorage.setItem(CHIAVE_SOGLIE, JSON.stringify(v)) } catch { /* non salvate */ }
   }
+  const [voluti, setVoluti] = useState<string[]>([])
+  useEffect(() => {
+    try { setVoluti(JSON.parse(localStorage.getItem(CHIAVE_VOLUTI) || '[]')) } catch { /* nessuno */ }
+  }, [])
+  const cambiaVoluto = (id: string) => {
+    const v = voluti.includes(id) ? voluti.filter(x => x !== id) : [...voluti, id]
+    setVoluti(v)
+    try { localStorage.setItem(CHIAVE_VOLUTI, JSON.stringify(v)) } catch { /* non salvato */ }
+  }
+  // Settore in cui il portafoglio è già più esposto
+  const settoreTop = lt.settori[0]?.nome ?? null
   const kAlto = 1 + soglie.sopra / 100, kBasso = 1 - soglie.sotto / 100
   const prime10 = new Set(lt.societa.slice(0, 10).map(s => s.chiave))
   const quota = (lista: RisultatoLookthrough['settori'], nome: string, e: PosizioneEtf) =>
@@ -76,7 +79,7 @@ export default function RadiografiaEtf({ strumenti, etf, lt, colori, valAzionari
       e, pesi, comune, top,
       prime10Etf: Array.from(pesi.values()).sort((a, b) => b - a).slice(0, 10).reduce((s, w) => s + w, 0),
       mappato: cop?.copertura ?? 0,
-      tech: cop?.coperturaSettori != null ? quota(lt.settori, TECH, e) : null,
+      tech: cop?.coperturaSettori != null && settoreTop ? quota(lt.settori, settoreTop, e) : null,
       usa: cop?.coperturaPaesi != null ? quota(lt.paesi, 'Stati Uniti', e) : null,
     }
   })
@@ -90,40 +93,40 @@ export default function RadiografiaEtf({ strumenti, etf, lt, colori, valAzionari
   const mTop = media('top'), mTech = media('tech')
 
   const righe = base.map(r => {
-    let simile: { nome: string; pct: number } | null = null
-    for (const o of base) {
-      if (o.e.id === r.e.id) continue
+    const simili = base.filter(o => o.e.id !== r.e.id).map(o => {
       let pct = 0
       r.pesi.forEach((w, k) => { pct += Math.min(w, o.pesi.get(k) ?? 0) })
-      if (pct > (simile?.pct ?? 0)) simile = { nome: o.e.ticker || o.e.nome, pct }
-    }
+      return { nome: o.e.ticker || o.e.nome, pct }
+    }).filter(x => x.pct > 0).sort((a, b) => b.pct - a.pct).slice(0, 3)
     const alto = (v: number | null, m: number) => v != null && m > 0 && v >= m * kAlto
     const basso = (v: number | null, m: number) => v != null && m > 0 && v <= m * kBasso
+    const simile = (simili[0]?.pct ?? 0) >= soglie.comune
+    const concentra = alto(r.top, mTop) || alto(r.tech, mTech)
     const tag: keyof typeof ESITI =
-      r.pesi.size === 0 ? 'Dati mancanti'
-        : alto(r.top, mTop) || alto(r.tech, mTech) ? 'Concentra'
-          : (simile?.pct ?? 0) >= soglie.comune ? 'Si sovrappone'
-            : basso(r.top, mTop) && basso(r.tech, mTech) ? 'Diversifica' : 'In linea'
-    return { ...r, simile, tag }
-  }).sort((a, b) => ORDINE.indexOf(a.tag) - ORDINE.indexOf(b.tag) || b.e.valore - a.e.valore)
+      r.pesi.size === 0 ? 'mancanti'
+        : (simile || concentra) && voluti.includes(r.e.id) ? 'voluta'
+          : simile && concentra ? 'alleggerire'
+            : simile || concentra ? 'valutare'
+              : basso(r.top, mTop) && basso(r.tech, mTech) ? 'aumentare' : 'linea'
+    return { ...r, simili, simile, concentra, tag }
+  })
 
-  if (strumenti.length === 0) return <div className="card text-sm text-gray-500">Nessuno strumento in portafoglio.</div>
-  const schede = [...strumenti].sort((a, b) => b.valore - a.valore)
+  const det = righe.find(r => r.e.id === sel)
+  const ordinati = [...strumenti].sort((a, b) => b.percPatr - a.percPatr)
+  const gruppi = [
+    { titolo: 'Azionari', lista: ordinati.filter(x => x.percAz !== null), stile: 'bg-white' },
+    { titolo: 'Obbligazionari e monetari', lista: ordinati.filter(x => x.percAz === null), stile: 'bg-blue-50' },
+  ].filter(g => g.lista.length > 0)
+  const esito = (ok: boolean) => (
+    <span className={`text-xs font-semibold rounded-full px-2 py-0.5 ${ok ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>{ok ? 'Sì' : 'No'}</span>
+  )
+  const titolo = (t: string, ok?: boolean) => (
+    <p className="flex items-center justify-between gap-2 text-sm font-semibold text-gray-900">{t}{ok !== undefined && esito(ok)}</p>
+  )
 
   const nomeDi = (r: (typeof righe)[number]) => r.e.ticker || r.e.nome
-  const motivo = (r: (typeof righe)[number]) => {
-    if (r.tag === 'Dati mancanti') return 'Senza le società inserite non posso valutarlo.'
-    if (r.tag === 'Si sovrappone' && r.simile) return `${fmtPct(r.simile.pct, 0)} in comune con ${r.simile.nome}.`
-    if (r.tag === 'Diversifica') return 'Pesa meno della media su tecnologia e maggiori società.'
-    if (r.tag === 'In linea') return 'Pesi vicini alla media del tuo azionario.'
-    const parti: string[] = []
-    if (r.tech != null && mTech > 0 && r.tech >= mTech * kAlto) parti.push(`tecnologia ${fmtPct(r.tech, 0)} (media ${fmtPct(mTech, 0)})`)
-    if (mTop > 0 && r.top >= mTop * kAlto) parti.push(`tue 10 maggiori società ${fmtPct(r.top, 0)} (media ${fmtPct(mTop, 0)})`)
-    return `Sopra la media: ${parti.join(', ')}.`
-  }
-
   // Barra con tacca sulla media del portafoglio
-  const metrica = (label: string, v: number | null, colore: string, m?: number) => (
+  const metrica = (label: string, v: number | null, colore: string, m: number) => (
     <div>
       <div className="flex justify-between text-sm">
         <span className="text-gray-600">{label}</span>
@@ -131,85 +134,120 @@ export default function RadiografiaEtf({ strumenti, etf, lt, colori, valAzionari
       </div>
       <div className="relative mt-1 h-2 rounded-full bg-surface-100">
         <div className="h-full rounded-full" style={{ width: `${Math.min(v ?? 0, 100)}%`, backgroundColor: colore }} />
-        {m != null && m > 0 && <span className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-gray-800" style={{ left: `${Math.min(m, 100)}%` }} />}
+        {m > 0 && <span className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-gray-800" style={{ left: `${Math.min(m, 100)}%` }} />}
       </div>
     </div>
   )
-
-  const det = righe.find(r => r.e.id === sel)
   const quotaAz = (v: number) => valAzionario > 0 ? fmtPct((v / valAzionario) * 100) : '–'
 
   return (
-    <div className="card !p-0 overflow-hidden">
-      <div className="flex items-center gap-2 px-4 py-3">
-        <p className="num-display text-sm font-semibold text-gray-900">Strumenti e radiografia</p>
-        <button onClick={() => setInfo(true)} aria-label="Come leggere la radiografia"
-          className="w-6 h-6 rounded-full border border-gray-300 text-gray-500 text-sm font-semibold hover:bg-gray-100">i</button>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {selettore}
         <button onClick={() => setRegole(true)}
-          className="ml-auto rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-semibold text-gray-600 hover:bg-surface-50">Soglie</button>
+          className="ml-auto rounded-full border border-surface-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-surface-50">Soglie</button>
+        <button onClick={() => setInfo(true)} aria-label="Come leggere la radiografia"
+          className="w-7 h-7 rounded-full border border-gray-300 bg-white text-gray-500 text-sm font-semibold hover:bg-gray-100">i</button>
       </div>
-      <div className="grid gap-px bg-surface-200 border-t border-surface-200 sm:grid-cols-2 xl:grid-cols-3">
-        {schede.map(x => {
-          const r = righe.find(y => y.e.id === x.id)
-          return (
-            <div key={x.id} className="bg-white p-3 flex flex-col gap-2 min-w-0 ring-1 ring-surface-200">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: x.colore ?? '#c3c9b0' }} />
-                <span className="text-[15px] font-semibold text-gray-900 truncate">{x.nome}</span>
-                <span className="ml-auto text-xl font-mono tabular-nums font-bold text-gray-900">{fmtPct(x.percPatr)}</span>
-              </div>
-              <p className="text-[13px] text-gray-500 truncate" title={x.descrizione}>{x.descrizione}</p>
-              <div className="flex justify-between gap-2 font-mono tabular-nums">
-                <span className="text-[15px] font-semibold text-gray-900">{fmtEuro(x.valore)}</span>
-                <span className={`text-sm font-semibold ${x.plus >= 0 ? 'text-green-700' : 'text-red-600'}`}>
-                  {fmtEuro(x.plus)}{x.plusPct !== null && ` (${fmtPct(x.plusPct)})`}
-                </span>
-              </div>
-              <div className="text-[13px] text-gray-600">
-                <p>Investito {fmtEuro(x.investito)}</p>
-                <p>{x.qtaPmc}</p>
-                {x.percAz !== null && <p><strong className="text-sm text-gray-900">{fmtPct(x.percAz)}</strong> dell&apos;azionario</p>}
-              </div>
-              <div className="mt-auto space-y-2">
-                {r && (
-                  <button onClick={() => setSel(r.e.id)} className={`w-full flex items-center gap-2 rounded-xl px-3 py-2 text-left text-[13px] font-semibold ${ESITI[r.tag].box}`}>
-                    <Icona d={ESITI[r.tag].icona} /><span className="flex-1">{ESITI[r.tag].azione}</span><span aria-hidden>›</span>
-                  </button>
-                )}
-                {x.dati && (
-                  <button onClick={x.dati.apri} title={x.dati.titolo}
-                    className={`text-xs px-2.5 py-1 rounded-full border ${x.dati.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
-                    Dati: {x.dati.testo}
-                  </button>
-                )}
-              </div>
-            </div>
-          )
-        })}
-      </div>
+
+      {gruppi.map(g => (
+        <div key={g.titolo}>
+          <p className="mb-2 text-sm font-semibold text-gray-600">{g.titolo}</p>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {g.lista.map(x => {
+              const r = righe.find(y => y.e.id === x.id)
+              return (
+                <div key={x.id} onClick={r ? () => setSel(x.id) : undefined}
+                  className={`${g.stile} rounded-2xl border border-surface-200 shadow-sm p-4 flex flex-col gap-2 min-w-0 ${r ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}`}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: x.colore }} />
+                    <span className="text-[15px] font-semibold text-gray-900 truncate">{x.nome}</span>
+                    <span className="ml-auto text-xl font-mono tabular-nums font-bold text-gray-900">{fmtPct(x.percPatr)}</span>
+                  </div>
+                  <p className="text-[13px] text-gray-500 truncate" title={x.descrizione}>{x.descrizione}</p>
+                  <div className="flex flex-wrap justify-between gap-x-2 font-mono tabular-nums">
+                    <span className="text-[15px] font-semibold text-gray-900">{fmtEuro(x.valore)}</span>
+                    <span className={`text-sm font-semibold ${x.plus >= 0 ? 'text-green-700' : 'text-red-600'}`}>
+                      {fmtEuro(x.plus)}{x.plusPct !== null && ` (${fmtPct(x.plusPct)})`}
+                    </span>
+                  </div>
+                  {x.percAz !== null && <p className="text-[13px] text-gray-600"><strong className="text-sm text-gray-900">{fmtPct(x.percAz)}</strong> dell&apos;azionario</p>}
+                  {(r || x.dati) && (
+                    <div className="mt-auto pt-1 flex items-center justify-between gap-2">
+                      {r ? (
+                        <button onClick={() => setSel(x.id)} title={ESITI[r.tag].titolo} aria-label={`${ESITI[r.tag].titolo}: apri il dettaglio`}
+                          className={`w-5 h-5 rounded-full ${ESITI[r.tag].punto}`} />
+                      ) : <span />}
+                      {x.dati && (
+                        <button onClick={e => { e.stopPropagation(); x.dati?.apri() }} title={x.dati.titolo}
+                          className={`text-xs px-2.5 py-1 rounded-full border ${x.dati.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
+                          Dati: {x.dati.testo}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ))}
 
       <Drawer open={!!det} onClose={() => setSel(null)} title={det ? nomeDi(det) : ''} subtitle={det?.e.nome}>
         {det && (
-          <div className="space-y-4">
-            <div className={`flex items-start gap-2 rounded-xl px-3 py-2.5 ${ESITI[det.tag].box}`}>
-              <Icona d={ESITI[det.tag].icona} />
-              <div>
-                <p className="text-sm font-semibold">{ESITI[det.tag].azione}</p>
-                <p className="text-[13px] text-gray-700">{motivo(det)}</p>
-              </div>
+          <div className="space-y-5">
+            <div className={`rounded-xl px-3 py-2.5 ${ESITI[det.tag].box}`}>
+              <p className="text-sm font-semibold">{ESITI[det.tag].titolo}</p>
+              <p className="text-[13px] text-gray-700">
+                {det.tag === 'mancanti' ? 'Senza le società inserite non posso valutarlo.'
+                  : `${det.simile ? 'È simile ad altri ETF' : 'Non è un doppione'} e ${det.concentra ? 'aumenta la tua concentrazione' : 'non aumenta la concentrazione'}.`}
+              </p>
             </div>
-            <p className="text-sm text-gray-600">{fmtEuro(det.e.valore)}, {quotaAz(det.e.valore)} dell&apos;azionario</p>
             {det.pesi.size > 0 && (
               <>
-                {metrica('Tecnologia', det.tech, colori.get(det.e.id) ?? '#9ca3af', mTech)}
-                {metrica('Tue 10 maggiori società', det.top, colori.get(det.e.id) ?? '#9ca3af', mTop)}
-                {metrica('In comune con altri ETF', det.comune, colori.get(det.e.id) ?? '#9ca3af')}
-                {det.simile && <p className="text-sm text-gray-600">Più simile a <strong>{det.simile.nome}</strong>: {fmtPct(det.simile.pct, 0)}</p>}
-                <p className="border-t border-surface-100 pt-3 text-[13px] text-gray-500">
+                <div className="space-y-1.5">
+                  {titolo('È simile ad altri ETF?', det.simile)}
+                  {det.simili.map(x => (
+                    <div key={x.nome} className="flex justify-between text-sm text-gray-600">
+                      <span>In comune con {x.nome}</span><span className="font-mono tabular-nums font-semibold text-gray-900">{fmtPct(x.pct, 0)}</span>
+                    </div>
+                  ))}
+                  <p className="text-[13px] text-gray-500">Scatta dal {soglie.comune}% con un singolo ETF.</p>
+                </div>
+                <div className="space-y-2">
+                  {titolo('Ti concentra troppo?', det.concentra)}
+                  {settoreTop && metrica(settoreTop, det.tech, det.tech != null && mTech > 0 && det.tech >= mTech * kAlto ? '#ef4444' : '#9ca3af', mTech)}
+                  {metrica('Tue 10 maggiori società', det.top, mTop > 0 && det.top >= mTop * kAlto ? '#ef4444' : '#9ca3af', mTop)}
+                  <p className="text-[13px] text-gray-500">La tacca nera è la tua media; rosso se la supera del {soglie.sopra}%.</p>
+                </div>
+                <div className="space-y-1.5">
+                  {titolo('Settori: ETF / il tuo azionario')}
+                  {lt.settori.map(v => ({ nome: v.nome, etf: quota(lt.settori, v.nome, det.e), tot: lt.euroSettoriDettagliati > 0 ? (v.euro / lt.euroSettoriDettagliati) * 100 : 0 }))
+                    .filter(v => v.etf > 0).sort((a, b) => b.etf - a.etf).slice(0, 4).map(v => (
+                      <div key={v.nome} className="flex justify-between gap-2 text-sm text-gray-600">
+                        <span className="truncate">{v.nome}</span>
+                        <span className="shrink-0 font-mono tabular-nums"><strong className="text-gray-900">{fmtPct(v.etf, 0)}</strong> / {fmtPct(v.tot, 0)}</span>
+                      </div>
+                    ))}
+                </div>
+                <div className="space-y-1.5">
+                  {titolo('Società principali: ETF / il tuo azionario')}
+                  {lt.societa.filter(x => det.pesi.has(x.chiave)).sort((a, b) => (det.pesi.get(b.chiave) ?? 0) - (det.pesi.get(a.chiave) ?? 0)).slice(0, 5).map(x => (
+                    <div key={x.chiave} className="flex justify-between gap-2 text-sm text-gray-600">
+                      <span className="truncate">{x.nome}{x.nEtf > 1 && ` · ${x.nEtf} ETF`}</span>
+                      <span className="shrink-0 font-mono tabular-nums"><strong className="text-gray-900">{fmtPct(det.pesi.get(x.chiave) ?? 0)}</strong> / {quotaAz(x.euro)}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[13px] text-gray-500">
                   {det.pesi.size} società inserite = <strong className="text-gray-900">{fmtPct(det.mappato, 0)} dell&apos;ETF</strong>
                   {det.pesi.size > 10 && <> (le prime 10: {fmtPct(det.prime10Etf, 0)})</>}
                   {det.usa != null && <> · Stati Uniti {fmtPct(det.usa, 0)}</>}
                 </p>
+                <label className="flex items-start gap-2 rounded-xl border border-surface-200 px-3 py-2.5 text-sm text-gray-700">
+                  <input type="checkbox" className="mt-1" checked={voluti.includes(det.e.id)} onChange={() => cambiaVoluto(det.e.id)} />
+                  <span><strong className="text-gray-900">Concentrazione voluta</strong><span className="block text-[13px] text-gray-500">Non segnalare questo ETF: l&apos;ho scelto apposta.</span></span>
+                </label>
               </>
             )}
           </div>
@@ -236,32 +274,31 @@ export default function RadiografiaEtf({ strumenti, etf, lt, colori, valAzionari
       <Drawer open={info} onClose={() => setInfo(false)} variant="center" title="Come leggere la radiografia">
         <div className="space-y-4 text-sm text-gray-700">
           <div>
-            <p className="font-semibold text-gray-900 mb-1">Le barre</p>
-            <ul className="list-disc pl-5 space-y-1">
-              <li><strong>Tecnologia</strong>: peso del settore nell&apos;ETF.</li>
-              <li><strong>Tue 10 maggiori società</strong>: quanto l&apos;ETF investe nelle 10 società a cui sei più esposto.</li>
-              <li><strong>In comune con altri ETF</strong>: quota in società che possiedi anche tramite altri ETF.</li>
-              <li><strong>Tacca nera</strong>: media del tuo portafoglio azionario.</li>
-              <li>Tocca un ETF per vederle; con <strong>Soglie</strong> decidi tu quando scatta un esito.</li>
+            <p className="font-semibold text-gray-900 mb-1">I colori del pallino</p>
+            <ul className="space-y-1.5">
+              {([
+                ['alleggerire', 'simile ad altri e concentra'], ['valutare', 'solo una delle due cose'],
+                ['aumentare', 'non è un doppione e pesa meno della media'], ['linea', 'nessuna delle condizioni'],
+                ['voluta', 'segnato da te come scelta'], ['mancanti', 'composizione da inserire'],
+              ] as const).map(([k, t]) => (
+                <li key={k} className="flex items-center gap-2">
+                  <span className={`w-4 h-4 rounded-full shrink-0 ${ESITI[k].punto}`} />
+                  <span><strong>{ESITI[k].titolo}</strong>: {t}.</span>
+                </li>
+              ))}
             </ul>
           </div>
           <div>
-            <p className="font-semibold text-gray-900 mb-1">Gli esiti</p>
+            <p className="font-semibold text-gray-900 mb-1">I valori</p>
             <ul className="list-disc pl-5 space-y-1">
-              <li><strong>Valuta di alleggerire</strong>: tecnologia o maggiori società almeno il {soglie.sopra}% sopra la media.</li>
-              <li><strong>Doppione</strong>: almeno il {soglie.comune}% in comune con un singolo ETF.</li>
+              <li><strong>Percentuale in grande</strong>: peso sul patrimonio.</li>
+              <li><strong>Simile</strong>: almeno il {soglie.comune}% in comune con un singolo ETF, sulle società inserite.</li>
+              <li><strong>Concentra</strong>: nel settore dove sei più esposto{settoreTop && ` (${settoreTop})`}, o nelle tue 10 maggiori società, supera la media del {soglie.sopra}%.</li>
               <li><strong>Si può aumentare</strong>: entrambi i pesi almeno il {soglie.sotto}% sotto la media.</li>
-              <li><strong>Nessun intervento</strong>: tutti gli altri casi.</li>
+              <li><strong>Copertura</strong>: con poche società inserite la somiglianza è sottostimata.</li>
             </ul>
           </div>
-          <div>
-            <p className="font-semibold text-gray-900 mb-1">Copertura dei dati</p>
-            <ul className="list-disc pl-5 space-y-1">
-              <li>La percentuale dell&apos;ETF coperta è la somma dei pesi delle società che hai inserito.</li>
-              <li>Se è bassa, le società in comune sono sottostimate: il dato reale può solo essere più alto.</li>
-            </ul>
-          </div>
-          <p>Sono indicatori per orientarti prima di simulare, non consigli di acquisto o vendita.</p>
+          <p>Sono indicatori per orientarti, non consigli di acquisto o vendita.</p>
         </div>
       </Drawer>
     </div>

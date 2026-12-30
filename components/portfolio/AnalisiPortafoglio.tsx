@@ -8,12 +8,11 @@ import {
 } from '@/lib/portfolioLookthrough'
 import { StrumentoSim } from '@/lib/portfolioSimulation'
 import {
-  COLORI_CLASSE, fmtData, fmtEuro, fmtPct, fmtPctSegno, fmtPrezzo, fmtQta,
+  COLORI_CLASSE, fmtData, fmtEuro, fmtPct, fmtPctSegno,
 } from '@/lib/portfolioFormat'
 import KpiCard from '@/components/ui/KpiCard'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import Drawer from '@/components/ui/Drawer'
-import AnalisiPortafoglioInfoBox from './AnalisiPortafoglioInfoBox'
 import AllocazioneDonut from './AllocazioneDonut'
 import ComposizioneEditor, { CategoriaEtf, CondivisaEtf } from './ComposizioneEditor'
 import RadiografiaEtf, { type SchedaStrumento } from './RadiografiaEtf'
@@ -318,8 +317,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
     return {
       id, nome: r.asset.ticker || r.asset.nome || r.asset.asset, descrizione: r.asset.nome || r.asset.asset,
       colore: coloreEtf.get(id) ?? COLORI_ALTRI[i % COLORI_ALTRI.length],
-      valore: r.valore, investito: r.investito, plus: r.plus, plusPct: r.plusPct,
-      qtaPmc: `${fmtQta(r.qta)} quote @ ${fmtPrezzo(r.pmc)}`,
+      valore: r.valore, plus: r.plus, plusPct: r.plusPct,
       percPatr: patrimonio > 0 ? (r.valore / patrimonio) * 100 : 0,
       percAz: az && valAzionario > 0 ? (r.valore / valAzionario) * 100 : null,
       dati: az ? {
@@ -330,6 +328,12 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
       } : undefined,
     }
   })
+  const selettore = (
+    <SegmentedControl
+      ariaLabel="Contenuto principale" value={vista} onChange={setVista}
+      options={[{ value: 'situazione', label: 'Strumenti' }, { value: 'simulatore', label: 'Simulatore' }]}
+    />
+  )
   const editRealeRow = editId ? righe.find(r => r.asset.id === editId) : null
   const editMeta = editId ? compById.get(editId)?.meta : null
   const editNome = editRealeRow ? (editRealeRow.asset.nome || editRealeRow.asset.asset) : editMeta?.nome ?? ''
@@ -399,14 +403,8 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 items-start">
             {/* ===== Colonna principale: allocazione | radiografia | simulatore ===== */}
             <div className="xl:col-span-2 min-w-0 space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <SegmentedControl
-                  ariaLabel="Contenuto principale" value={vista} onChange={setVista}
-                  options={[{ value: 'situazione', label: 'Radiografia' }, { value: 'simulatore', label: 'Simulatore' }]}
-                />
-                {vista === 'situazione' && <AnalisiPortafoglioInfoBox />}
-              </div>
               {vista === 'simulatore' ? (
+                <>{selettore}
                 <SimulatoreRiallocazione
           strumentiReali={strumentiReali}
           composizioni={composizioniEff}
@@ -417,8 +415,9 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
           prefill={prefill}
           onPrefillConsumed={onPrefillConsumed}
         />
+                </>
               ) : (
-                <RadiografiaEtf strumenti={schede} etf={etfAzionari} lt={lt} colori={coloreEtf} valAzionario={valAzionario} />
+                <RadiografiaEtf selettore={selettore} strumenti={schede} etf={etfAzionari} lt={lt} valAzionario={valAzionario} />
               )}
             </div>
 

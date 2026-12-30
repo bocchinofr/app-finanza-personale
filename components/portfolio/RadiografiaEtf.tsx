@@ -19,7 +19,7 @@ const ESITI = {
   'Si sovrappone': { azione: 'Doppione: non aumentare entrambi', box: 'bg-amber-50 text-amber-700', icona: 'M9 9h11v11H9zM5 15H4V4h11v1' },
   'Diversifica': { azione: 'Si può aumentare', box: 'bg-green-50 text-green-700', icona: 'M12 19V5M6 11l6-6 6 6' },
   'In linea': { azione: 'Nessun intervento', box: 'bg-surface-100 text-gray-600', icona: 'M5 12l5 5 9-10' },
-  'Dati mancanti': { azione: 'Inserisci la composizione', box: 'bg-surface-100 text-gray-400', icona: 'M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 1-1 1.7M12 17h.01' },
+  'Dati mancanti': { azione: 'Inserisci la composizione', box: 'bg-surface-100 text-gray-500', icona: 'M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 1-1 1.7M12 17h.01' },
 } as const
 
 function Icona({ d }: { d: string }) {
@@ -30,7 +30,15 @@ function Icona({ d }: { d: string }) {
   )
 }
 
-export default function RadiografiaEtf({ etf, lt, colori, valAzionario }: {
+export interface SchedaStrumento {
+  id: string; nome: string; descrizione: string; colore?: string
+  valore: number; investito: number; plus: number; plusPct: number | null
+  qtaPmc: string; percPatr: number; percAz: number | null
+  dati?: { testo: string; ok: boolean; titolo?: string; apri: () => void }
+}
+
+export default function RadiografiaEtf({ strumenti, etf, lt, colori, valAzionario }: {
+  strumenti: SchedaStrumento[];
   etf: PosizioneEtf[]; lt: RisultatoLookthrough; colori: Map<string, string>; valAzionario: number
 }) {
   const [info, setInfo] = useState(false)
@@ -99,7 +107,8 @@ export default function RadiografiaEtf({ etf, lt, colori, valAzionario }: {
     return { ...r, simile, tag }
   }).sort((a, b) => ORDINE.indexOf(a.tag) - ORDINE.indexOf(b.tag) || b.e.valore - a.e.valore)
 
-  if (righe.length === 0) return <div className="card text-sm text-gray-400">Nessun ETF azionario in portafoglio.</div>
+  if (strumenti.length === 0) return <div className="card text-sm text-gray-500">Nessuno strumento in portafoglio.</div>
+  const schede = [...strumenti].sort((a, b) => b.valore - a.valore)
 
   const nomeDi = (r: (typeof righe)[number]) => r.e.ticker || r.e.nome
   const motivo = (r: (typeof righe)[number]) => {
@@ -133,29 +142,51 @@ export default function RadiografiaEtf({ etf, lt, colori, valAzionario }: {
   return (
     <div className="card !p-0 overflow-hidden">
       <div className="flex items-center gap-2 px-4 py-3">
-        <p className="num-display text-sm font-semibold text-gray-900">Radiografia ETF</p>
+        <p className="num-display text-sm font-semibold text-gray-900">Strumenti e radiografia</p>
         <button onClick={() => setInfo(true)} aria-label="Come leggere la radiografia"
           className="w-6 h-6 rounded-full border border-gray-300 text-gray-500 text-sm font-semibold hover:bg-gray-100">i</button>
         <button onClick={() => setRegole(true)}
           className="ml-auto rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-semibold text-gray-600 hover:bg-surface-50">Soglie</button>
       </div>
-      <ul className="divide-y divide-surface-100 border-t border-surface-100">
-        {righe.map(r => (
-          <li key={r.e.id}>
-            <button onClick={() => setSel(r.e.id)} className="w-full flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2 px-4 py-3 text-left hover:bg-surface-50">
-              <span className="w-1.5 self-stretch rounded-full shrink-0" style={{ backgroundColor: colori.get(r.e.id) }} />
-              <span className="flex-1 min-w-0">
-                <span className="block text-[15px] font-semibold text-gray-900 truncate">{nomeDi(r)}</span>
-                <span className="block text-[13px] text-gray-500">{quotaAz(r.e.valore)} dell&apos;azionario</span>
-              </span>
-              <span className={`flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-semibold sm:w-72 ${ESITI[r.tag].box}`}>
-                <Icona d={ESITI[r.tag].icona} />{ESITI[r.tag].azione}
-              </span>
-              <span className="text-gray-300 text-xl" aria-hidden>›</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <div className="grid gap-px bg-surface-200 border-t border-surface-200 sm:grid-cols-2 xl:grid-cols-3">
+        {schede.map(x => {
+          const r = righe.find(y => y.e.id === x.id)
+          return (
+            <div key={x.id} className="bg-white p-3 flex flex-col gap-2 min-w-0 ring-1 ring-surface-200">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: x.colore ?? '#c3c9b0' }} />
+                <span className="text-[15px] font-semibold text-gray-900 truncate">{x.nome}</span>
+                <span className="ml-auto text-xl font-mono tabular-nums font-bold text-gray-900">{fmtPct(x.percPatr)}</span>
+              </div>
+              <p className="text-[13px] text-gray-500 truncate" title={x.descrizione}>{x.descrizione}</p>
+              <div className="flex justify-between gap-2 font-mono tabular-nums">
+                <span className="text-[15px] font-semibold text-gray-900">{fmtEuro(x.valore)}</span>
+                <span className={`text-sm font-semibold ${x.plus >= 0 ? 'text-green-700' : 'text-red-600'}`}>
+                  {fmtEuro(x.plus)}{x.plusPct !== null && ` (${fmtPct(x.plusPct)})`}
+                </span>
+              </div>
+              <div className="text-[13px] text-gray-600">
+                <p>Investito {fmtEuro(x.investito)}</p>
+                <p>{x.qtaPmc}</p>
+                {x.percAz !== null && <p><strong className="text-sm text-gray-900">{fmtPct(x.percAz)}</strong> dell&apos;azionario</p>}
+              </div>
+              <div className="mt-auto space-y-2">
+                {r && (
+                  <button onClick={() => setSel(r.e.id)} className={`w-full flex items-center gap-2 rounded-xl px-3 py-2 text-left text-[13px] font-semibold ${ESITI[r.tag].box}`}>
+                    <Icona d={ESITI[r.tag].icona} /><span className="flex-1">{ESITI[r.tag].azione}</span><span aria-hidden>›</span>
+                  </button>
+                )}
+                {x.dati && (
+                  <button onClick={x.dati.apri} title={x.dati.titolo}
+                    className={`text-xs px-2.5 py-1 rounded-full border ${x.dati.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
+                    Dati: {x.dati.testo}
+                  </button>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
 
       <Drawer open={!!det} onClose={() => setSel(null)} title={det ? nomeDi(det) : ''} subtitle={det?.e.nome}>
         {det && (
@@ -198,7 +229,7 @@ export default function RadiografiaEtf({ etf, lt, colori, valAzionario }: {
             </label>
           ))}
           <button onClick={() => salvaSoglie(SOGLIE_DEFAULT)} className="text-[13px] font-semibold text-accent2-700 underline">Ripristina valori iniziali</button>
-          <p className="text-[12px] text-gray-400">Salvate su questo dispositivo.</p>
+          <p className="text-[13px] text-gray-500">Salvate su questo dispositivo.</p>
         </div>
       </Drawer>
 

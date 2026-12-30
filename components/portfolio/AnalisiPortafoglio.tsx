@@ -16,7 +16,7 @@ import Drawer from '@/components/ui/Drawer'
 import AnalisiPortafoglioInfoBox from './AnalisiPortafoglioInfoBox'
 import AllocazioneDonut from './AllocazioneDonut'
 import ComposizioneEditor, { CategoriaEtf, CondivisaEtf } from './ComposizioneEditor'
-import RadiografiaEtf from './RadiografiaEtf'
+import RadiografiaEtf, { type SchedaStrumento } from './RadiografiaEtf'
 import NuovoStrumentoModal from './NuovoStrumentoModal'
 import SimulatoreRiallocazione from './SimulatoreRiallocazione'
 
@@ -28,7 +28,7 @@ interface Props {
   onPrefillConsumed?: () => void
 }
 
-const TH = 'py-2 px-3 text-[10px] font-semibold uppercase tracking-wide text-gray-400 bg-surface-50 border-b border-surface-200 leading-tight'
+const TH = 'py-2 px-3 text-xs font-semibold uppercase tracking-wide text-gray-500 bg-surface-50 border-b border-surface-200 leading-tight'
 // Promemoria: mesi trascorsi e soglia di verifica (tematici/concentrati 6 mesi, generalisti 12)
 const mesiDa = (iso: string | null | undefined) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / (30.44 * 86400000)) : null)
 const sogliaMesi = (cat?: string | null) => (cat === 'tematico' ? 6 : 12)
@@ -53,7 +53,7 @@ function BarreVoci({
 }: {
   voci: EsposizioneVoce[]; baseAzionario: number; totaleDettagliato: number; colori: Map<string, string>
 }) {
-  if (voci.length === 0) return <p className="text-[13px] text-gray-400">Nessun dato inserito.</p>
+  if (voci.length === 0) return <p className="text-[13px] text-gray-500">Nessun dato inserito.</p>
   const max = Math.max(...voci.map(v => v.euro), 1)
   const nonClass = Math.max(baseAzionario - totaleDettagliato, 0)
   return (
@@ -71,17 +71,17 @@ function BarreVoci({
           <span className="w-12 text-right font-mono tabular-nums text-gray-800">
             {baseAzionario > 0 ? fmtPct((v.euro / baseAzionario) * 100) : '–'}
           </span>
-          <span className="hidden sm:inline w-16 text-right font-mono tabular-nums text-gray-400">{fmtEuro(v.euro)}</span>
+          <span className="hidden sm:inline w-16 text-right font-mono tabular-nums text-gray-500">{fmtEuro(v.euro)}</span>
         </div>
       ))}
-      {voci.length > 12 && <p className="text-[11px] text-gray-400">+ altre {voci.length - 12} voci</p>}
+      {voci.length > 12 && <p className="text-[13px] text-gray-500">+ altre {voci.length - 12} voci</p>}
       <div className="flex items-center gap-2 text-[13px] pt-1 border-t border-surface-100">
-        <span className="w-32 sm:w-40 text-gray-400">Non classificato</span>
+        <span className="w-32 sm:w-40 text-gray-500">Non classificato</span>
         <div className="flex-1" />
-        <span className="w-12 text-right font-mono tabular-nums text-gray-400">
+        <span className="w-12 text-right font-mono tabular-nums text-gray-500">
           {baseAzionario > 0 ? fmtPct((nonClass / baseAzionario) * 100) : '–'}
         </span>
-        <span className="hidden sm:inline w-16 text-right font-mono tabular-nums text-gray-400">{fmtEuro(nonClass)}</span>
+        <span className="hidden sm:inline w-16 text-right font-mono tabular-nums text-gray-500">{fmtEuro(nonClass)}</span>
       </div>
     </div>
   )
@@ -89,7 +89,7 @@ function BarreVoci({
 
 export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidita, prefill, onPrefillConsumed }: Props) {
   const supabase = createClient()
-  const [vista, setVista] = useState<'situazione' | 'radiografia' | 'simulatore'>('situazione')
+  const [vista, setVista] = useState<'situazione' | 'simulatore'>('situazione')
   const [vistaComp, setVistaComp] = useState<'classe' | 'strumenti' | 'societa' | 'settori' | 'paesi'>('classe')
   const [societaPopup, setSocietaPopup] = useState(false)
   const [societaSel, setSocietaSel] = useState<string | null>(null)   // chiave della società di cui mostrare il dettaglio
@@ -292,7 +292,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
     await carica()
   }
 
-  if (loading) return <p className="text-sm text-gray-400 py-10 text-center">Caricamento analisi…</p>
+  if (loading) return <p className="text-sm text-gray-500 py-10 text-center">Caricamento analisi…</p>
 
   const fetteClasse = [
     { nome: 'Azionario', valore: valAzionario, colore: COLORI_CLASSE.azionario },
@@ -308,6 +308,28 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
     valore: r.valore,
     colore: coloreEtf.get(r.asset.id ?? '') ?? COLORI_ALTRI[nAltri++ % COLORI_ALTRI.length],
   }))
+  const schede: SchedaStrumento[] = righe.map((r, i) => {
+    const az = r.classe === 'azionario'
+    const id = r.asset.id ?? r.asset.asset
+    const comp = r.asset.id ? compEffById.get(r.asset.id) : undefined
+    const ha = !!comp && (comp.top_holdings.length + comp.settori.length + comp.paesi.length > 0)
+    const usaCond = !!(r.asset.id && compById.get(r.asset.id)?.usa_condivisa) && condivisaPerIsin.has(chiaveIsin(r.asset.isin))
+    const vecchia = ha && !usaCond && (mesiDa(comp?.aggiornato_at) ?? 0) >= 12
+    return {
+      id, nome: r.asset.ticker || r.asset.nome || r.asset.asset, descrizione: r.asset.nome || r.asset.asset,
+      colore: coloreEtf.get(id) ?? COLORI_ALTRI[i % COLORI_ALTRI.length],
+      valore: r.valore, investito: r.investito, plus: r.plus, plusPct: r.plusPct,
+      qtaPmc: `${fmtQta(r.qta)} quote @ ${fmtPrezzo(r.pmc)}`,
+      percPatr: patrimonio > 0 ? (r.valore / patrimonio) * 100 : 0,
+      percAz: az && valAzionario > 0 ? (r.valore / valAzionario) * 100 : null,
+      dati: az ? {
+        testo: ha ? `${usaCond ? 'Condivisa · ' : ''}${fmtData(comp?.aggiornato_at ?? null)}` : 'Inserisci',
+        ok: ha && !vecchia,
+        titolo: vecchia ? 'Inserita da oltre 12 mesi: da verificare' : usaCond ? 'Composizione condivisa, si aggiorna da sola' : undefined,
+        apri: () => setEditId(r.asset.id ?? null),
+      } : undefined,
+    }
+  })
   const editRealeRow = editId ? righe.find(r => r.asset.id === editId) : null
   const editMeta = editId ? compById.get(editId)?.meta : null
   const editNome = editRealeRow ? (editRealeRow.asset.nome || editRealeRow.asset.asset) : editMeta?.nome ?? ''
@@ -329,17 +351,17 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
               <>
                 <p className="font-medium">Composizioni condivise da verificare</p>
                 {scaduteCond.map(c => (
-                  <div key={c.isin} className="flex flex-wrap items-center gap-2 text-[12px]">
+                  <div key={c.isin} className="flex flex-wrap items-center gap-2 text-[13px]">
                     <span className="font-mono">{c.nome || c.isin}</span>
                     <span className="text-amber-700">verificata {mesiDa(c.verificato_at)} mesi fa ({c.categoria})</span>
                     <button onClick={() => segnaVerificata(c.isin)} className="underline hover:no-underline">Segna come verificata</button>
                   </div>
                 ))}
-                <p className="text-[11px] text-amber-700">Se è cambiata, apri l&apos;ETF dalla tabella e ripubblica la composizione.</p>
+                <p className="text-[13px] text-amber-700">Se è cambiata, apri l&apos;ETF dalla sua scheda e ripubblica la composizione.</p>
               </>
             )}
             {nPers > 0 && (
-              <p>{nPers === 1 ? '1 composizione inserita' : `${nPers} composizioni inserite`} da oltre 12 mesi: ricontrolla i pesi su justETF o sul sito dell&apos;emittente (le righe sono evidenziate in giallo).</p>
+              <p>{nPers === 1 ? '1 composizione inserita' : `${nPers} composizioni inserite`} da oltre 12 mesi: ricontrolla i pesi su justETF o sul sito dell&apos;emittente (i pulsanti Dati sono in giallo).</p>
             )}
           </div>
         )
@@ -353,7 +375,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
         
           {/* KPI */}
           {(() => {
-            const pill = (txt: string, cls: string) => <span className={`inline-flex rounded-full text-[11px] font-semibold px-2 py-0.5 ${cls}`}>{txt}</span>
+            const pill = (txt: string, cls: string) => <span className={`inline-flex rounded-full text-[13px] font-semibold px-2 py-0.5 ${cls}`}>{txt}</span>
             return (
               <div className="grid gap-2 sm:gap-4 grid-cols-2 xl:grid-cols-4 items-start">
                 <KpiCard variant="compact" label="Patrimonio finanziario" color="#6b7280" delta={null} value={fmtEuro(patrimonio)}
@@ -380,13 +402,11 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
               <div className="flex flex-wrap items-center gap-2">
                 <SegmentedControl
                   ariaLabel="Contenuto principale" value={vista} onChange={setVista}
-                  options={[{ value: 'situazione', label: 'Allocazione' }, { value: 'radiografia', label: 'Radiografia' }, { value: 'simulatore', label: 'Simulatore' }]}
+                  options={[{ value: 'situazione', label: 'Radiografia' }, { value: 'simulatore', label: 'Simulatore' }]}
                 />
                 {vista === 'situazione' && <AnalisiPortafoglioInfoBox />}
               </div>
-              {vista === 'radiografia' ? (
-                <RadiografiaEtf etf={etfAzionari} lt={lt} colori={coloreEtf} valAzionario={valAzionario} />
-              ) : vista === 'simulatore' ? (
+              {vista === 'simulatore' ? (
                 <SimulatoreRiallocazione
           strumentiReali={strumentiReali}
           composizioni={composizioniEff}
@@ -398,80 +418,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
           onPrefillConsumed={onPrefillConsumed}
         />
               ) : (
-              <div className="card !p-0 overflow-hidden">
-                <p className="num-display text-sm font-semibold text-gray-900 px-4 pt-4 pb-3">Allocazione per strumento</p>
-                <div className="overflow-x-auto border-t border-surface-100">
-                  <table className="m-cards w-full min-w-[520px]">
-                    <thead>
-                      <tr>
-                        <th className={`${TH} pl-4`}>Asset</th>
-                        <th className={`${TH} text-right`}>Qtà · PMC</th>
-                        <th className={`${TH} text-right`}>Valore</th>
-                        <th className={`${TH} text-right`}>+/–</th>
-                        <th className={`${TH} text-right`}>% patr. · azion.</th>
-                        <th className={`${TH} text-center`}>Dati</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {righe.map(r => {
-                        const az = r.classe === 'azionario'
-                        const comp = r.asset.id ? compEffById.get(r.asset.id) : undefined
-                        const ha = !!comp && (comp.top_holdings.length + comp.settori.length + comp.paesi.length > 0)
-                        const usaCond = !!(r.asset.id && compById.get(r.asset.id)?.usa_condivisa) && condivisaPerIsin.has(chiaveIsin(r.asset.isin))
-                        const vecchia = ha && !usaCond && (mesiDa(comp?.aggiornato_at) ?? 0) >= 12
-                        const colore = r.asset.id ? coloreEtf.get(r.asset.id) : undefined
-                        return (
-                          <tr key={r.asset.id ?? r.asset.asset}>
-                            <td className="table-td !py-1.5 pl-4 w-[26%] max-w-0">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span
-                                  className="w-3 h-3 rounded-sm shrink-0"
-                                  style={{ backgroundColor: colore ?? 'transparent', border: colore ? 'none' : '1px dashed #c3c9b0' }}
-                                  title={colore ? 'Colore usato nei grafici per ETF' : 'Non scomposto'}
-                                />
-                                <div className="min-w-0">
-                                  <p className="text-[13px] font-semibold text-gray-900 truncate" title={[r.asset.nome, r.asset.isin].filter(Boolean).join(' · ')}>
-                                    {r.asset.ticker || r.asset.nome || r.asset.asset}
-                                  </p>
-                                  {r.asset.ticker && <p className="text-[11px] text-gray-400 truncate" title={r.asset.isin || undefined}>{r.asset.nome || r.asset.asset}</p>}
-                                </div>
-                              </div>
-                            </td>
-                            <td className="table-td !py-1.5 text-right text-[13px] font-mono tabular-nums">
-                              {fmtQta(r.qta)}
-                              <span className="block text-[11px] text-gray-400">@ {fmtPrezzo(r.pmc)}</span>
-                            </td>
-                            <td className="table-td !py-1.5 text-right text-[13px] font-mono tabular-nums font-medium">
-                              {fmtEuro(r.valore)}
-                              <span className="block text-[11px] text-gray-400 font-normal">inv. {fmtEuro(r.investito)}</span>
-                            </td>
-                            <td className={`table-td !py-1.5 text-right text-[13px] font-mono tabular-nums ${r.plus >= 0 ? 'text-green-700' : 'text-red-600'}`}>
-                              {fmtEuro(r.plus)}{r.plusPct !== null && <span className="block text-[11px]">{fmtPctSegno(r.plusPct)}</span>}
-                            </td>
-                            <td className="table-td !py-1.5 text-right text-[13px] font-mono tabular-nums">
-                              {patrimonio > 0 ? fmtPct((r.valore / patrimonio) * 100) : '–'}
-                              <span className="block text-[11px] text-gray-400">{az && valAzionario > 0 ? fmtPct((r.valore / valAzionario) * 100) : '–'}</span>
-                            </td>
-                            <td className="table-td !py-1.5 text-center">
-                              {az ? (
-                                <button
-                                  onClick={() => setEditId(r.asset.id ?? null)}
-                                  title={vecchia ? 'Inserita da oltre 12 mesi: da verificare' : usaCond ? 'Composizione condivisa, si aggiorna da sola' : undefined}
-                                  className={`text-[11px] px-2 py-1 rounded-full border transition-colors whitespace-nowrap ${
-                                    ha && !vecchia ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                       : 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'}`}
-                                >
-                                  {ha ? `${usaCond ? 'Condivisa · ' : ''}${fmtData(comp?.aggiornato_at ?? null)}` : 'Inserisci'}
-                                </button>
-                              ) : <span className="text-[11px] text-gray-300">n/d</span>}
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                <RadiografiaEtf strumenti={schede} etf={etfAzionari} lt={lt} colori={coloreEtf} valAzionario={valAzionario} />
               )}
             </div>
 
@@ -487,20 +434,20 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                 <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2">
                   <div>
                     <p className="num-display text-sm font-semibold text-gray-900">Esposizione alle società</p>
-                    <p className="text-[11px] text-gray-400 mt-0.5">
+                    <p className="text-[13px] text-gray-500 mt-0.5">
                       Dettagliato {fmtEuro(lt.euroSocietaDettagliate)}
                       {valAzionario > 0 && <> ({fmtPct((lt.euroSocietaDettagliate / valAzionario) * 100)} dell&apos;azionario)</>}
                     </p>
                   </div>
                   {lt.societa.length > 0 && (
                     <button type="button" onClick={() => setSocietaPopup(true)}
-                      className="shrink-0 rounded-lg border border-accent2-100 bg-accent2-50 px-2.5 py-1 text-[11px] font-semibold text-accent2-700 hover:bg-accent2-100 transition-colors">
+                      className="shrink-0 rounded-lg border border-accent2-100 bg-accent2-50 px-2.5 py-1 text-[13px] font-semibold text-accent2-700 hover:bg-accent2-100 transition-colors">
                       Vedi tutte ({lt.societa.length})
                     </button>
                   )}
                 </div>
                 {lt.societa.length === 0 ? (
-                  <p className="text-[13px] text-gray-400 px-4 pb-4">Inserisci la composizione di almeno un ETF azionario per vedere l&apos;esposizione effettiva.</p>
+                  <p className="text-[13px] text-gray-500 px-4 pb-4">Inserisci la composizione di almeno un ETF azionario per vedere l&apos;esposizione effettiva.</p>
                 ) : (
                   <ul className="divide-y divide-surface-100 border-t border-surface-100">
                     {lt.societa.slice(0, 10).map((s, i) => (
@@ -509,12 +456,12 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                           className="w-full text-left px-4 py-2 hover:bg-surface-50 transition-colors">
                         <div className="flex items-baseline justify-between gap-2">
                           <span className="truncate text-[13px] font-medium text-gray-900">
-                            <span className="text-gray-400 text-[11px] tabular-nums inline-block w-5">{i + 1}</span>{s.nome}
-                            {s.nEtf > 1 && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full bg-accent2-50 text-accent2-700">{s.nEtf} ETF</span>}
+                            <span className="text-gray-500 text-[13px] tabular-nums inline-block w-5">{i + 1}</span>{s.nome}
+                            {s.nEtf > 1 && <span className="ml-1.5 text-xs px-1.5 py-0.5 rounded-full bg-accent2-50 text-accent2-700">{s.nEtf} ETF</span>}
                           </span>
                           <span className="shrink-0 text-[13px] font-mono tabular-nums font-medium text-gray-900">
                             {fmtEuro(s.euro)}
-                            <span className="ml-1.5 text-[11px] font-normal text-gray-400">{valAzionario > 0 ? fmtPct((s.euro / valAzionario) * 100) : ''}</span>
+                            <span className="ml-1.5 text-sm font-semibold text-gray-700">{valAzionario > 0 ? fmtPct((s.euro / valAzionario) * 100) : ''}</span>
                           </span>
                         </div>
                         <div className="mt-1 ml-5 flex h-1.5 rounded-full overflow-hidden bg-surface-100">
@@ -530,11 +477,11 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
               </div>
                 ) : vistaComp === 'strumenti' ? (
                   <div className="mt-3">
-                    <p className="text-[11px] text-gray-400">Peso dei singoli strumenti sul portafoglio titoli</p>
+                    <p className="text-[13px] text-gray-500">Peso dei singoli strumenti sul portafoglio titoli</p>
                     <AllocazioneDonut fette={fetteStrumenti} centro={fmtEuro(totPortafoglio)} sub="titoli" altezza={200} percentuali />
                     <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
                       {fetteStrumenti.map(f => (
-                        <div key={f.nome} className="flex items-center gap-1.5 text-[12px] min-w-0">
+                        <div key={f.nome} className="flex items-center gap-1.5 text-[13px] min-w-0">
                           <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: f.colore }} />
                           <span className="flex-1 truncate text-gray-600">{f.nome}</span>
                           <span className="font-mono tabular-nums text-gray-900">{fmtPct((f.valore / totPortafoglio) * 100)}</span>
@@ -544,7 +491,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                   </div>
                 ) : vistaComp === 'classe' ? (
                   <div className="mt-3">
-                    <p className="text-[11px] text-gray-400">Patrimonio per asset class</p>
+                    <p className="text-[13px] text-gray-500">Patrimonio per asset class</p>
                     <AllocazioneDonut fette={fetteClasse} centro={fmtEuro(patrimonio)} sub="patrimonio" altezza={180} percentuali />
                     <div className="mt-2 space-y-1">
                       {fetteClasse.map(f => (
@@ -552,7 +499,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                           <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: f.colore }} />
                           <span className="text-gray-600 flex-1">{f.nome}</span>
                           <span className="font-mono tabular-nums text-gray-900">{fmtEuro(f.valore)}</span>
-                          <span className="font-mono tabular-nums text-gray-400 w-12 text-right">{patrimonio > 0 ? fmtPct((f.valore / patrimonio) * 100) : '–'}</span>
+                          <span className="font-mono tabular-nums text-gray-500 w-12 text-right">{patrimonio > 0 ? fmtPct((f.valore / patrimonio) * 100) : '–'}</span>
                         </div>
                       ))}
                     </div>
@@ -561,7 +508,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                         <div className="flex justify-between text-gray-900 font-semibold">
                           <span>Azioni {fmtPct(quotaAz)}</span><span>Obbligazioni {fmtPct(100 - quotaAz)}</span>
                         </div>
-                        <label className="mt-1 flex items-center gap-1 text-[12px] text-gray-500">
+                        <label className="mt-1 flex items-center gap-1 text-[13px] text-gray-500">
                           Obiettivo azioni
                           <input type="number" min={0} max={100} value={obiettivo} onChange={e => cambiaObiettivo(Number(e.target.value))}
                             className="w-14 rounded border border-surface-200 bg-white px-1 text-right" />
@@ -572,16 +519,16 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                   </div>
                 ) : (
                   <div className="mt-3">
-                    <p className="text-[11px] text-gray-400 mb-2">% sulla componente azionaria complessiva</p>
+                    <p className="text-[13px] text-gray-500 mb-2">% sulla componente azionaria complessiva</p>
                     {(() => {
                       const nr = vistaComp === 'settori' ? lt.nonRiconosciuti.settori : lt.nonRiconosciuti.paesi
                       return nr.length > 0 ? (
-                        <p className="text-[11px] text-amber-700 mb-2">
+                        <p className="text-[13px] text-amber-700 mb-2">
                           Nomi non unificati (possibili voci doppie): {nr.join(', ')}. Correggili da <strong>Dati</strong>.
                         </p>
                       ) : null
                     })()}
-                    <div className="flex flex-wrap gap-x-3 gap-y-1 mb-2 text-[11px] text-gray-500">
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 mb-2 text-[13px] text-gray-500">
                       {etfAzionari.map(e => (
                         <span key={e.id} className="inline-flex items-center gap-1">
                           <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: coloreEtf.get(e.id) }} />{e.ticker || e.nome}
@@ -620,9 +567,9 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                           {lt.societa.map((s, i) => (
                             <tr key={s.chiave} onClick={() => setSocietaSel(s.chiave)} className="cursor-pointer hover:bg-surface-50 transition-colors" title="Vedi in quali asset è presente">
                               <td className="table-td !py-1.5 text-[13px] font-medium text-gray-900">
-                                <span className="text-gray-400 mr-1.5 text-[11px] tabular-nums inline-block w-5">{i + 1}</span>{s.nome}
+                                <span className="text-gray-500 mr-1.5 text-[13px] tabular-nums inline-block w-5">{i + 1}</span>{s.nome}
                                 {s.nEtf > 1 && (
-                                  <span className="ml-1.5 text-[11px] px-1.5 py-0.5 rounded-full bg-accent2-50 text-accent2-700 border border-accent2-100">
+                                  <span className="ml-1.5 text-[13px] px-1.5 py-0.5 rounded-full bg-accent2-50 text-accent2-700 border border-accent2-100">
                                     {s.nEtf} ETF
                                   </span>
                                 )}
@@ -664,7 +611,7 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                       { l: '% azionario', v: valAzionario > 0 ? fmtPct((tot / valAzionario) * 100, 2) : '–' },
                     ].map(k => (
                       <div key={k.l} className="rounded-lg bg-surface-50 px-2.5 py-2">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">{k.l}</p>
+                        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{k.l}</p>
                         <p className="mt-0.5 text-[13px] font-mono tabular-nums font-semibold text-gray-900">{k.v}</p>
                       </div>
                     ))}
@@ -681,18 +628,18 @@ export default function AnalisiPortafoglio({ portafoglio, prezziAttuali, liquidi
                               <span className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: coloreEtf.get(c.etfId) ?? '#9ca3af' }} />
                               <div className="min-w-0">
                                 <p className="text-[13px] font-semibold text-gray-900 truncate">{e?.ticker || c.etfNome}</p>
-                                {e?.ticker && <p className="text-[11px] text-gray-400 truncate">{c.etfNome}</p>}
+                                {e?.ticker && <p className="text-[13px] text-gray-500 truncate">{c.etfNome}</p>}
                               </div>
                             </div>
                             <div className="text-right shrink-0">
                               <p className="text-[13px] font-mono tabular-nums font-semibold text-gray-900">{peso != null ? fmtPct(peso, 2) : '–'}</p>
-                              <p className="text-[10px] text-gray-400">peso nell&apos;ETF</p>
+                              <p className="text-xs text-gray-500">peso nell&apos;ETF</p>
                             </div>
                           </div>
                           <div className="mt-2 h-1.5 rounded-full bg-surface-100 overflow-hidden">
                             <div className="h-full rounded-full" style={{ width: `${quota}%`, backgroundColor: coloreEtf.get(c.etfId) ?? '#9ca3af' }} />
                           </div>
-                          <p className="mt-1 text-[11px] text-gray-400">
+                          <p className="mt-1 text-[13px] text-gray-500">
                             {fmtEuro(c.euro)} · {fmtPct(quota, 0)} dell&apos;esposizione a questa società
                           </p>
                         </li>

@@ -68,7 +68,7 @@ export default function RadiografiaEtf({ etf, lt, colori, valAzionario }: {
       if (pct > (simile?.pct ?? 0)) simile = { nome: o.e.ticker || o.e.nome, pct }
     }
     const alto = (v: number | null, m: number) => v != null && m > 0 && v >= m * 1.25
-    const basso = (v: number | null, m: number) => v == null || v <= m * 0.85
+    const basso = (v: number | null, m: number) => v != null && m > 0 && v <= m * 0.85
     const tag: keyof typeof ESITI =
       r.pesi.size === 0 ? 'Dati mancanti'
         : alto(r.top, mTop) || alto(r.tech, mTech) ? 'Concentra'

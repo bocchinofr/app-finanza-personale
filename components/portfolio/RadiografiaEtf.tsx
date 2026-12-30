@@ -5,11 +5,12 @@ import type { PosizioneEtf, RisultatoLookthrough } from '@/lib/portfolioLookthro
 import { fmtEuro, fmtPct } from '@/lib/portfolioFormat'
 import Drawer from '@/components/ui/Drawer'
 
-const SOGLIE_DEFAULT = { sopra: 25, comune: 40, sotto: 15 }
-const CHIAVE_SOGLIE = 'soglieRadiografia'
+const SOGLIE_DEFAULT = { sopra: 25, comune: 50, settore: 50, sotto: 15 }
+const CHIAVE_SOGLIE = 'soglieRadiografia2'
 const CAMPI = [
   ['sopra', 'Alleggerire', 'Di quanto supera la media (in proporzione)'],
-  ['comune', 'Doppione', 'Quota minima in comune con un ETF'],
+  ['comune', 'Simili per società', 'Quota in comune sulla parte censita'],
+  ['settore', 'Simili per settore', 'Peso minimo dello stesso settore in entrambi'],
   ['sotto', 'Aumentare', 'Di quanto sta sotto la media (in proporzione)'],
 ] as const
 const CHIAVE_VOLUTI = 'etfConcentrazioneVoluta'
@@ -92,15 +93,25 @@ export default function RadiografiaEtf({ selettore, strumenti, etf, lt, valAzion
   }
   const mTop = media('top'), mTech = media('tech')
 
+  // Settore più pesante di un singolo ETF
+  const dominante = (e: PosizioneEtf) => lt.settori
+    .map(v => ({ nome: v.nome, pct: quota(lt.settori, v.nome, e) }))
+    .sort((a, b) => b.pct - a.pct)[0]
   const righe = base.map(r => {
-    const simili = base.filter(o => o.e.id !== r.e.id).map(o => {
-      let pct = 0
-      r.pesi.forEach((w, k) => { pct += Math.min(w, o.pesi.get(k) ?? 0) })
-      return { nome: o.e.ticker || o.e.nome, pct }
-    }).filter(x => x.pct > 0).sort((a, b) => b.pct - a.pct).slice(0, 3)
+    const confronti = base.filter(o => o.e.id !== r.e.id).map(o => {
+      let grezzo = 0
+      r.pesi.forEach((w, k) => { grezzo += Math.min(w, o.pesi.get(k) ?? 0) })
+      // rapporto sulla parte censita dell'ETF meno coperto
+      const censito = Math.min(r.mappato, o.mappato)
+      const pct = censito > 0 ? Math.min((grezzo / censito) * 100, 100) : 0
+      const sa = dominante(r.e), sb = dominante(o.e)
+      const settore = sa && sb && sa.nome === sb.nome && sa.pct > soglie.settore && sb.pct > soglie.settore ? sa.nome : null
+      return { nome: o.e.ticker || o.e.nome, pct, grezzo, settore }
+    }).sort((a, b) => Number(!!b.settore) - Number(!!a.settore) || b.pct - a.pct)
+    const simili = confronti.filter(x => x.pct > 0 || x.settore).slice(0, 3)
     const alto = (v: number | null, m: number) => v != null && m > 0 && v >= m * kAlto
     const basso = (v: number | null, m: number) => v != null && m > 0 && v <= m * kBasso
-    const simile = (simili[0]?.pct ?? 0) >= soglie.comune
+    const simile = confronti.some(x => x.pct >= soglie.comune || x.settore !== null)
     const concentra = alto(r.top, mTop) || alto(r.tech, mTech)
     const tag: keyof typeof ESITI =
       r.pesi.size === 0 ? 'mancanti'
@@ -208,11 +219,15 @@ export default function RadiografiaEtf({ selettore, strumenti, etf, lt, valAzion
                 <div className="space-y-1.5">
                   {titolo('È simile ad altri ETF?', det.simile)}
                   {det.simili.map(x => (
-                    <div key={x.nome} className="flex justify-between text-sm text-gray-600">
-                      <span>In comune con {x.nome}</span><span className="font-mono tabular-nums font-semibold text-gray-900">{fmtPct(x.pct, 0)}</span>
+                    <div key={x.nome} className="text-sm text-gray-600">
+                      <div className="flex justify-between gap-2">
+                        <span>In comune con {x.nome}</span>
+                        <span className={`font-mono tabular-nums font-semibold ${x.pct >= soglie.comune ? 'text-red-600' : 'text-gray-900'}`}>{fmtPct(x.pct, 0)}</span>
+                      </div>
+                      <p className="text-[13px] text-gray-500">{fmtPct(x.grezzo, 0)} dell&apos;ETF{x.settore && <> · <strong className="text-red-600">stesso settore: {x.settore}</strong></>}</p>
                     </div>
                   ))}
-                  <p className="text-[13px] text-gray-500">Scatta dal {soglie.comune}% con un singolo ETF.</p>
+                  <p className="text-[13px] text-gray-500">Simili dal {soglie.comune}% in comune, o se entrambi superano il {soglie.settore}% nello stesso settore.</p>
                 </div>
                 <div className="space-y-2">
                   {titolo('Ti concentra troppo?', det.concentra)}
@@ -292,7 +307,8 @@ export default function RadiografiaEtf({ selettore, strumenti, etf, lt, valAzion
             <p className="font-semibold text-gray-900 mb-1">I valori</p>
             <ul className="list-disc pl-5 space-y-1">
               <li><strong>Percentuale in grande</strong>: peso sul patrimonio.</li>
-              <li><strong>Simile</strong>: almeno il {soglie.comune}% in comune con un singolo ETF, sulle società inserite.</li>
+              <li><strong>Simile per società</strong>: per ogni società in comune conta il peso minore tra i due ETF. La somma, divisa per la parte censita del meno coperto, è almeno il {soglie.comune}%. È una stima.</li>
+              <li><strong>Simile per settore</strong>: entrambi hanno più del {soglie.settore}% nello stesso settore.</li>
               <li><strong>Concentra</strong>: nel settore dove sei più esposto{settoreTop && ` (${settoreTop})`}, o nelle tue 10 maggiori società, supera la media del {soglie.sopra}%.</li>
               <li><strong>Si può aumentare</strong>: entrambi i pesi almeno il {soglie.sotto}% sotto la media.</li>
               <li><strong>Copertura</strong>: con poche società inserite la somiglianza è sottostimata.</li>

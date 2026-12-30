@@ -1,11 +1,19 @@
 // components/portfolio/RadiografiaEtf.tsx
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { PosizioneEtf, RisultatoLookthrough } from '@/lib/portfolioLookthrough'
-import { fmtPct } from '@/lib/portfolioFormat'
+import { fmtEuro, fmtPct } from '@/lib/portfolioFormat'
 import Drawer from '@/components/ui/Drawer'
 
+const SOGLIE_DEFAULT = { sopra: 25, comune: 40, sotto: 15 }
+const CHIAVE_SOGLIE = 'soglieRadiografia'
+const CAMPI = [
+  ['sopra', 'Alleggerire', 'Di quanto supera la media (in proporzione)'],
+  ['comune', 'Doppione', 'Quota minima in comune con un ETF'],
+  ['sotto', 'Aumentare', 'Di quanto sta sotto la media (in proporzione)'],
+] as const
 const TECH = "Tecnologia dell'informazione"
+const ORDINE = ['Concentra', 'Si sovrappone', 'Diversifica', 'In linea', 'Dati mancanti']
 const ESITI = {
   'Concentra': { azione: 'Valuta di alleggerire', box: 'bg-red-50 text-red-700', icona: 'M12 5v14M6 13l6 6 6-6' },
   'Si sovrappone': { azione: 'Doppione: non aumentare entrambi', box: 'bg-amber-50 text-amber-700', icona: 'M9 9h11v11H9zM5 15H4V4h11v1' },
@@ -26,6 +34,20 @@ export default function RadiografiaEtf({ etf, lt, colori, valAzionario }: {
   etf: PosizioneEtf[]; lt: RisultatoLookthrough; colori: Map<string, string>; valAzionario: number
 }) {
   const [info, setInfo] = useState(false)
+  const [regole, setRegole] = useState(false)
+  const [sel, setSel] = useState<string | null>(null)
+  const [soglie, setSoglie] = useState(SOGLIE_DEFAULT)
+  useEffect(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(CHIAVE_SOGLIE) || 'null')
+      if (v) setSoglie({ ...SOGLIE_DEFAULT, ...v })
+    } catch { /* default */ }
+  }, [])
+  const salvaSoglie = (v: typeof SOGLIE_DEFAULT) => {
+    setSoglie(v)
+    try { localStorage.setItem(CHIAVE_SOGLIE, JSON.stringify(v)) } catch { /* non salvate */ }
+  }
+  const kAlto = 1 + soglie.sopra / 100, kBasso = 1 - soglie.sotto / 100
   const prime10 = new Set(lt.societa.slice(0, 10).map(s => s.chiave))
   const quota = (lista: RisultatoLookthrough['settori'], nome: string, e: PosizioneEtf) =>
     ((lista.find(v => v.nome === nome)?.contributi.find(c => c.etfId === e.id)?.euro ?? 0) / e.valore) * 100
@@ -67,31 +89,27 @@ export default function RadiografiaEtf({ etf, lt, colori, valAzionario }: {
       r.pesi.forEach((w, k) => { pct += Math.min(w, o.pesi.get(k) ?? 0) })
       if (pct > (simile?.pct ?? 0)) simile = { nome: o.e.ticker || o.e.nome, pct }
     }
-    const alto = (v: number | null, m: number) => v != null && m > 0 && v >= m * 1.25
-    const basso = (v: number | null, m: number) => v != null && m > 0 && v <= m * 0.85
+    const alto = (v: number | null, m: number) => v != null && m > 0 && v >= m * kAlto
+    const basso = (v: number | null, m: number) => v != null && m > 0 && v <= m * kBasso
     const tag: keyof typeof ESITI =
       r.pesi.size === 0 ? 'Dati mancanti'
         : alto(r.top, mTop) || alto(r.tech, mTech) ? 'Concentra'
-          : (simile?.pct ?? 0) >= 40 ? 'Si sovrappone'
+          : (simile?.pct ?? 0) >= soglie.comune ? 'Si sovrappone'
             : basso(r.top, mTop) && basso(r.tech, mTech) ? 'Diversifica' : 'In linea'
     return { ...r, simile, tag }
-  }).sort((a, b) => b.e.valore - a.e.valore)
+  }).sort((a, b) => ORDINE.indexOf(a.tag) - ORDINE.indexOf(b.tag) || b.e.valore - a.e.valore)
 
   if (righe.length === 0) return <div className="card text-sm text-gray-400">Nessun ETF azionario in portafoglio.</div>
 
   const nomeDi = (r: (typeof righe)[number]) => r.e.ticker || r.e.nome
-  const riepilogo = (['Concentra', 'Si sovrappone', 'Diversifica'] as const)
-    .map(tag => ({ tag, nomi: righe.filter(r => r.tag === tag).map(nomeDi) }))
-    .filter(g => g.nomi.length > 0)
-
   const motivo = (r: (typeof righe)[number]) => {
     if (r.tag === 'Dati mancanti') return 'Senza le società inserite non posso valutarlo.'
     if (r.tag === 'Si sovrappone' && r.simile) return `${fmtPct(r.simile.pct, 0)} in comune con ${r.simile.nome}.`
     if (r.tag === 'Diversifica') return 'Pesa meno della media su tecnologia e maggiori società.'
     if (r.tag === 'In linea') return 'Pesi vicini alla media del tuo azionario.'
     const parti: string[] = []
-    if (r.tech != null && mTech > 0 && r.tech >= mTech * 1.25) parti.push(`tecnologia ${fmtPct(r.tech, 0)} (media ${fmtPct(mTech, 0)})`)
-    if (mTop > 0 && r.top >= mTop * 1.25) parti.push(`tue 10 maggiori società ${fmtPct(r.top, 0)} (media ${fmtPct(mTop, 0)})`)
+    if (r.tech != null && mTech > 0 && r.tech >= mTech * kAlto) parti.push(`tecnologia ${fmtPct(r.tech, 0)} (media ${fmtPct(mTech, 0)})`)
+    if (mTop > 0 && r.top >= mTop * kAlto) parti.push(`tue 10 maggiori società ${fmtPct(r.top, 0)} (media ${fmtPct(mTop, 0)})`)
     return `Sopra la media: ${parti.join(', ')}.`
   }
 
@@ -109,60 +127,80 @@ export default function RadiografiaEtf({ etf, lt, colori, valAzionario }: {
     </div>
   )
 
-  return (
-    <div className="space-y-4">
-      <div className="card !p-4">
-        <div className="flex items-center gap-2">
-          <p className="num-display text-base font-semibold text-gray-900">Radiografia degli ETF azionari</p>
-          <button onClick={() => setInfo(true)} aria-label="Come leggere la radiografia"
-            className="w-6 h-6 rounded-full border border-gray-300 text-gray-500 text-sm font-semibold hover:bg-gray-100">i</button>
-        </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-3">
-          {riepilogo.map(g => (
-            <div key={g.tag} className={`flex items-start gap-2 rounded-xl px-3 py-2.5 ${ESITI[g.tag].box}`}>
-              <Icona d={ESITI[g.tag].icona} />
-              <div className="min-w-0">
-                <p className="text-sm font-semibold">{ESITI[g.tag].azione}</p>
-                <p className="text-sm text-gray-900">{g.nomi.join(', ')}</p>
-              </div>
-            </div>
-          ))}
-          {riepilogo.length === 0 && <p className="text-sm text-gray-500">Nessun ribilanciamento suggerito dagli indicatori.</p>}
-        </div>
-      </div>
+  const det = righe.find(r => r.e.id === sel)
+  const quotaAz = (v: number) => valAzionario > 0 ? fmtPct((v / valAzionario) * 100) : '–'
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+  return (
+    <div className="card !p-0 overflow-hidden">
+      <div className="flex items-center gap-2 px-4 py-3">
+        <p className="num-display text-sm font-semibold text-gray-900">Radiografia ETF</p>
+        <button onClick={() => setInfo(true)} aria-label="Come leggere la radiografia"
+          className="w-6 h-6 rounded-full border border-gray-300 text-gray-500 text-sm font-semibold hover:bg-gray-100">i</button>
+        <button onClick={() => setRegole(true)}
+          className="ml-auto rounded-lg border border-surface-200 px-2.5 py-1 text-xs font-semibold text-gray-600 hover:bg-surface-50">Soglie</button>
+      </div>
+      <ul className="divide-y divide-surface-100 border-t border-surface-100">
         {righe.map(r => (
-          <div key={r.e.id} className="card !p-4 flex flex-col gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="w-3.5 h-3.5 rounded shrink-0" style={{ backgroundColor: colori.get(r.e.id) }} />
-              <span className="num-display text-base font-semibold text-gray-900 truncate" title={r.e.nome}>{nomeDi(r)}</span>
-              <span className="ml-auto shrink-0 text-sm font-mono tabular-nums text-gray-500">
-                {valAzionario > 0 ? fmtPct((r.e.valore / valAzionario) * 100) : '–'} azion.
+          <li key={r.e.id}>
+            <button onClick={() => setSel(r.e.id)} className="w-full flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2 px-4 py-3 text-left hover:bg-surface-50">
+              <span className="w-1.5 self-stretch rounded-full shrink-0" style={{ backgroundColor: colori.get(r.e.id) }} />
+              <span className="flex-1 min-w-0">
+                <span className="block text-[15px] font-semibold text-gray-900 truncate">{nomeDi(r)}</span>
+                <span className="block text-[13px] text-gray-500">{quotaAz(r.e.valore)} dell&apos;azionario</span>
               </span>
-            </div>
-            <div className={`flex items-start gap-2 rounded-xl px-3 py-2.5 ${ESITI[r.tag].box}`}>
-              <Icona d={ESITI[r.tag].icona} />
+              <span className={`flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-semibold sm:w-72 ${ESITI[r.tag].box}`}>
+                <Icona d={ESITI[r.tag].icona} />{ESITI[r.tag].azione}
+              </span>
+              <span className="text-gray-300 text-xl" aria-hidden>›</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      <Drawer open={!!det} onClose={() => setSel(null)} title={det ? nomeDi(det) : ''} subtitle={det?.e.nome}>
+        {det && (
+          <div className="space-y-4">
+            <div className={`flex items-start gap-2 rounded-xl px-3 py-2.5 ${ESITI[det.tag].box}`}>
+              <Icona d={ESITI[det.tag].icona} />
               <div>
-                <p className="text-sm font-semibold">{ESITI[r.tag].azione}</p>
-                <p className="text-[13px] text-gray-700">{motivo(r)}</p>
+                <p className="text-sm font-semibold">{ESITI[det.tag].azione}</p>
+                <p className="text-[13px] text-gray-700">{motivo(det)}</p>
               </div>
             </div>
-            {r.pesi.size > 0 && (
+            <p className="text-sm text-gray-600">{fmtEuro(det.e.valore)}, {quotaAz(det.e.valore)} dell&apos;azionario</p>
+            {det.pesi.size > 0 && (
               <>
-                {metrica('Tecnologia', r.tech, colori.get(r.e.id) ?? '#9ca3af', mTech)}
-                {metrica('Tue 10 maggiori società', r.top, colori.get(r.e.id) ?? '#9ca3af', mTop)}
-                {metrica('In comune con altri ETF', r.comune, colori.get(r.e.id) ?? '#9ca3af')}
-                <p className="border-t border-surface-100 pt-2 text-[13px] text-gray-500">
-                  {r.pesi.size} società inserite = <strong className="text-gray-900">{fmtPct(r.mappato, 0)} dell&apos;ETF</strong>
-                  {r.pesi.size > 10 && <> (le prime 10: {fmtPct(r.prime10Etf, 0)})</>}
-                  {r.usa != null && <> · Stati Uniti {fmtPct(r.usa, 0)}</>}
+                {metrica('Tecnologia', det.tech, colori.get(det.e.id) ?? '#9ca3af', mTech)}
+                {metrica('Tue 10 maggiori società', det.top, colori.get(det.e.id) ?? '#9ca3af', mTop)}
+                {metrica('In comune con altri ETF', det.comune, colori.get(det.e.id) ?? '#9ca3af')}
+                {det.simile && <p className="text-sm text-gray-600">Più simile a <strong>{det.simile.nome}</strong>: {fmtPct(det.simile.pct, 0)}</p>}
+                <p className="border-t border-surface-100 pt-3 text-[13px] text-gray-500">
+                  {det.pesi.size} società inserite = <strong className="text-gray-900">{fmtPct(det.mappato, 0)} dell&apos;ETF</strong>
+                  {det.pesi.size > 10 && <> (le prime 10: {fmtPct(det.prime10Etf, 0)})</>}
+                  {det.usa != null && <> · Stati Uniti {fmtPct(det.usa, 0)}</>}
                 </p>
               </>
             )}
           </div>
-        ))}
-      </div>
+        )}
+      </Drawer>
+
+      <Drawer open={regole} onClose={() => setRegole(false)} variant="center" title="Soglie degli esiti" closeOnBlankClick={false}>
+        <div className="space-y-3">
+          {CAMPI.map(([k, titolo, descr]) => (
+            <label key={k} className="flex items-center justify-between gap-3 text-sm">
+              <span><strong className="text-gray-900">{titolo}</strong><span className="block text-[13px] text-gray-500">{descr}</span></span>
+              <span className="shrink-0">
+                <input type="number" min={0} max={100} value={soglie[k]}
+                  onChange={e => salvaSoglie({ ...soglie, [k]: Math.min(Math.max(Number(e.target.value), 0), 100) })}
+                  className="w-16 rounded-lg border border-surface-200 px-2 py-1 text-right" /> %
+              </span>
+            </label>
+          ))}
+          <button onClick={() => salvaSoglie(SOGLIE_DEFAULT)} className="text-[13px] font-semibold text-accent2-700 underline">Ripristina valori iniziali</button>
+          <p className="text-[12px] text-gray-400">Salvate su questo dispositivo.</p>
+        </div>
+      </Drawer>
 
       <Drawer open={info} onClose={() => setInfo(false)} variant="center" title="Come leggere la radiografia">
         <div className="space-y-4 text-sm text-gray-700">
@@ -173,14 +211,15 @@ export default function RadiografiaEtf({ etf, lt, colori, valAzionario }: {
               <li><strong>Tue 10 maggiori società</strong>: quanto l&apos;ETF investe nelle 10 società a cui sei più esposto.</li>
               <li><strong>In comune con altri ETF</strong>: quota in società che possiedi anche tramite altri ETF.</li>
               <li><strong>Tacca nera</strong>: media del tuo portafoglio azionario.</li>
+              <li>Tocca un ETF per vederle; con <strong>Soglie</strong> decidi tu quando scatta un esito.</li>
             </ul>
           </div>
           <div>
             <p className="font-semibold text-gray-900 mb-1">Gli esiti</p>
             <ul className="list-disc pl-5 space-y-1">
-              <li><strong>Valuta di alleggerire</strong>: tecnologia o maggiori società almeno il 25% sopra la media.</li>
-              <li><strong>Doppione</strong>: almeno il 40% in comune con un singolo ETF.</li>
-              <li><strong>Si può aumentare</strong>: entrambi i pesi almeno il 15% sotto la media.</li>
+              <li><strong>Valuta di alleggerire</strong>: tecnologia o maggiori società almeno il {soglie.sopra}% sopra la media.</li>
+              <li><strong>Doppione</strong>: almeno il {soglie.comune}% in comune con un singolo ETF.</li>
+              <li><strong>Si può aumentare</strong>: entrambi i pesi almeno il {soglie.sotto}% sotto la media.</li>
               <li><strong>Nessun intervento</strong>: tutti gli altri casi.</li>
             </ul>
           </div>

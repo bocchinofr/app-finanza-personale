@@ -247,7 +247,7 @@ export default function SimulatoreRiallocazione({
             Aggiungi una vendita o un acquisto per vedere l&apos;effetto sul portafoglio.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
             {ops.map(o => {
               const d = dettPerId.get(o.id)
               const elenco = o.tipo === 'vendi' ? strumenti.filter(s => s.qta > 0) : strumenti

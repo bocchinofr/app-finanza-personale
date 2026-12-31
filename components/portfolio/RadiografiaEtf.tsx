@@ -106,7 +106,7 @@ export default function RadiografiaEtf({ selettore, strumenti, etf, lt, valAzion
       const pct = censito > 0 ? Math.min((grezzo / censito) * 100, 100) : 0
       const sa = dominante(r.e), sb = dominante(o.e)
       const settore = sa && sb && sa.nome === sb.nome && sa.pct > soglie.settore && sb.pct > soglie.settore ? sa.nome : null
-      return { nome: o.e.ticker || o.e.nome, pct, grezzo, settore }
+      return { nome: o.e.ticker || o.e.nome, pct, grezzo, censito, settore }
     }).sort((a, b) => Number(!!b.settore) - Number(!!a.settore) || b.pct - a.pct)
     const simili = confronti.filter(x => x.pct > 0 || x.settore).slice(0, 3)
     const alto = (v: number | null, m: number) => v != null && m > 0 && v >= m * kAlto
@@ -224,7 +224,7 @@ export default function RadiografiaEtf({ selettore, strumenti, etf, lt, valAzion
                         <span>In comune con {x.nome}</span>
                         <span className={`font-mono tabular-nums font-semibold ${x.pct >= soglie.comune ? 'text-red-600' : 'text-gray-900'}`}>{fmtPct(x.pct, 0)}</span>
                       </div>
-                      <p className="text-[13px] text-gray-500">{fmtPct(x.grezzo, 0)} dell&apos;ETF{x.settore && <> · <strong className="text-red-600">stesso settore: {x.settore}</strong></>}</p>
+                      <p className="text-[13px] text-gray-500">{fmtPct(x.grezzo, 0)} in comune su {fmtPct(x.censito, 0)} censito{x.settore && <> · <strong className="text-red-600">stesso settore: {x.settore}</strong></>}</p>
                     </div>
                   ))}
                   <p className="text-[13px] text-gray-500">Simili dal {soglie.comune}% in comune, o se entrambi superano il {soglie.settore}% nello stesso settore.</p>
@@ -311,7 +311,7 @@ export default function RadiografiaEtf({ selettore, strumenti, etf, lt, valAzion
               <li><strong>Simile per settore</strong>: entrambi hanno più del {soglie.settore}% nello stesso settore.</li>
               <li><strong>Concentra</strong>: nel settore dove sei più esposto{settoreTop && ` (${settoreTop})`}, o nelle tue 10 maggiori società, supera la media del {soglie.sopra}%.</li>
               <li><strong>Si può aumentare</strong>: entrambi i pesi almeno il {soglie.sotto}% sotto la media.</li>
-              <li><strong>Copertura</strong>: con poche società inserite la somiglianza è sottostimata.</li>
+              <li><strong>Copertura</strong>: la somiglianza è stimata sulla parte censita del meno coperto dei due ETF; con poca copertura la stima è fragile, perché il resto non è noto.</li>
             </ul>
           </div>
           <p>Sono indicatori per orientarti, non consigli di acquisto o vendita.</p>
